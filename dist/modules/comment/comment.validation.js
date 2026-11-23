@@ -13,7 +13,7 @@ const createComment = (lang) => {
         params: zod_1.z.strictObject({
             postId: utils_1.generalValidationFields.id(lang),
         }),
-        files: zod_1.z.array(utils_1.generalValidationFields.file(lang)).max(1).optional(),
+        files: zod_1.z.array(utils_1.generalValidationFields.file(lang)).max(2).optional(),
     })
         .superRefine((data, ctx) => {
         const hasContent = Boolean(data.body?.content?.trim());

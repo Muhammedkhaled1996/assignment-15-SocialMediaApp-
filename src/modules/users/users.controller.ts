@@ -8,12 +8,11 @@ import { IResponse } from "../../common/interface/responce.interface.js";
 import { uploadMiddleware } from "../../middleware/multer.middleware.js";
 import { fileValidation, localFileUpload } from "../../common/utils/multer/local.multer.js";
 import { HUser } from "../../DB/module/user.model.js";
-import { UserRepository } from "../../common/repository/user.repository.js";
 import { IPagination } from "../../common/interface/pagination.interface.js";
 import { validation } from "../../middleware/validation.middleware.js";
 import * as validator from "./user.validation.js";
-import { StorageApproach } from "../../common/enum/multer.enum.js";
 import { AttachmentEnum } from "../../common/enum/attachment.enum.js";
+import { IFile } from "../../common/types/file.type.js";
 
 const router = Router({ caseSensitive: true, strict: true });
 
@@ -38,40 +37,38 @@ router.patch(
   }),
 );
 
+// upload cover images
+router.patch(
+  "/cover-images",
+  authentication(),
+  uploadMiddleware({
+    upload: (m) => m.array("images"),
+    validation: fileValidation.image,
+    storageApproach: AttachmentEnum.cloud,
+  }),
+  responceFormatter(async (req: Request, res: Response): Promise<IResponse<IUser>> => {
+    const account = await UserService.coverImages(req.files as IFile[], req.user as HUser);
+    return {
+      data: account,
+    };
+  }),
+);
+
 // upload profile image
 router.patch(
   "/profile-image",
   authentication(),
   uploadMiddleware({
-    isRequired: false,
-    multerMiddleware: localFileUpload({ maxFileSize: 5, storageApproach: StorageApproach.MEMORY }).single("image"),
-    customPath: "user",
+    upload: (m) => m.single("image"),
     validation: fileValidation.image,
-    storageApproach: AttachmentEnum.local,
+    storageApproach: AttachmentEnum.cloud,
+    // localStorageType: StorageApproach.MEMORY,
   }),
-  responceFormatter(async (req: Request, res: Response): Promise<IResponse<HUser>> => {
-    const files = req.files as Record<string, Express.Multer.File[]> | Express.Multer.File[] | undefined;
-
-    const uploadedFile =
-      files && !Array.isArray(files) && files["image"]?.[0]
-        ? files["image"][0]
-        : Array.isArray(files)
-          ? files[0]
-          : req.file;
-
-    const imagePath = (uploadedFile as any)?.finalPath || uploadedFile?.path;
-
-    if (!imagePath) {
-      throw new Error("No image was uploaded or path is missing");
-    }
-    const userRepository = new UserRepository();
-
-    const updatedUser = await userRepository.findByIdAndUpdate({
-      id: req.user._id as any,
-      data: { image: imagePath },
-    });
-
-    return { data: updatedUser as HUser };
+  responceFormatter(async (req: Request, res: Response): Promise<IResponse<IUser>> => {
+    const account = await UserService.profileImage(req.file as IFile, req.user as HUser);
+    return {
+      data: account,
+    };
   }),
 );
 

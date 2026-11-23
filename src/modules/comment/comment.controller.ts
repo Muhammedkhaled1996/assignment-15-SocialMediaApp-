@@ -14,6 +14,7 @@ import * as validators from "./comment.validation";
 import { IUser } from "../../common/interface/user.interface";
 import { postService } from "../posts/posts.services";
 import { cloudFileUpload } from "../../common/utils/multer/cloud.multer";
+import { IFile } from "../../common/types/file.type";
 
 const router = Router({ caseSensitive: true, strict: true });
 
@@ -44,9 +45,8 @@ router.post(
   "/:postId",
   authentication(),
   uploadMiddleware({
-    multerMiddleware: cloudFileUpload({ maxFileSize: 5, storageApproach: StorageApproach.DISK }).array("images"),
+    upload: (m) => m.array("images"),
     validation: fileValidation.image,
-    customPath: "comments",
     isRequired: false,
     storageApproach: AttachmentEnum.cloud,
   }),
@@ -55,7 +55,7 @@ router.post(
     const data = await commentService.createComment(
       req.body,
       req.params.postId as string,
-      req.files as Express.Multer.File[],
+      req.files as IFile[],
       req.user as IUser,
     );
     return { data, status: 201 };
@@ -67,9 +67,8 @@ router.patch(
   "/:commentId",
   authentication(),
   uploadMiddleware({
-    multerMiddleware: localFileUpload({ maxFileSize: 5, storageApproach: StorageApproach.DISK }).array("images"),
+    upload: (m) => m.array("images"),
     validation: fileValidation.image,
-    customPath: "comments",
     isRequired: false,
     storageApproach: AttachmentEnum.cloud,
   }),
@@ -77,7 +76,7 @@ router.patch(
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponseUpdate> => {
     const data = await commentService.updateComment(
       req.body,
-      req.files as Express.Multer.File[],
+      req.files as IFile[],
       req.user as IUser,
       req.params.commentId as string,
     );

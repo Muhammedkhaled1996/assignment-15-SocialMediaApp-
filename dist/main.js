@@ -15,6 +15,10 @@ const utils_1 = require("./common/utils");
 const helmet_1 = __importDefault(require("helmet"));
 const morgan_1 = __importDefault(require("morgan"));
 const comment_1 = require("./modules/comment");
+const service_1 = require("./common/service");
+const node_util_1 = require("node:util");
+const node_stream_1 = require("node:stream");
+const s3ResponsePipe = (0, node_util_1.promisify)(node_stream_1.pipeline);
 const app = (0, express_1.default)();
 var corsOptions = {
     origin: function (origin, callback) {
@@ -33,6 +37,24 @@ app.use("/assets", express_1.default.static("./assets"));
 app.all("/", async (req, res, next) => {
     res.status(200).json({ message: "Done" });
     return;
+});
+app.get("/uploads/*path", async (req, res, next) => {
+    try {
+        const Key = req.params.path.join("/");
+        const { Body, ContentType } = await service_1.cloudService.getAsset({ Key });
+        const { download = "false", filename = req.params.path.pop() } = req.query;
+        if (ContentType) {
+            res.setHeader("Content-Type", ContentType);
+            res.set("Cross-Origin-Resource-Policy", "cross-origin");
+        }
+        if (download == "true") {
+            res.setHeader("Content-Disposition", `attachment;filename="${filename}"`);
+        }
+        return await s3ResponsePipe(Body, res);
+    }
+    catch (error) {
+        console.log({ error });
+    }
 });
 app.use("/auth", modules_1.authenticationController);
 app.use("/user", modules_1.usersController);

@@ -1,5 +1,5 @@
 import { unlink } from "node:fs/promises";
-import { NotFoundException } from "../../common/exception/domain.exception.js";
+import { ForbiddenException, NotFoundException } from "../../common/exception/domain.exception.js";
 import { IPost } from "../../common/interface/post.interface.js";
 import { PostRepository } from "../../common/repository/post.repository.js";
 import { UserRepository } from "../../common/repository/user.repository.js";
@@ -8,6 +8,9 @@ import { IResponseDelete, IResponseUpdate } from "../../common/interface/responc
 import { CommentRepository } from "../../common/repository/comment.repository.js";
 import { IComment } from "../../common/interface/comment.interface.js";
 import { IUser } from "../../common/interface/user.interface.js";
+import { IFile } from "../../common/types/file.type.js";
+import { localService } from "../../common/service/local.service.js";
+import { cloudService } from "../../common/service/cloud.service.js";
 
 export class CommentService {
   private userRepository: UserRepository;
@@ -63,18 +66,28 @@ export class CommentService {
   async createComment(
     { content }: { content: string },
     postId: string,
-    files: Express.Multer.File[],
+    files: IFile[] = [],
     user: IUser,
   ): Promise<IComment> {
+    // 1. رفع الصور (لو المستخدم بعت صور) والحصول على المسارات/Keys
+    const images = files.length
+      ? await localService.uploadAssets({
+          files,
+          folder: `Posts/${postId}/comments`,
+        })
+      : [];
+
+    // 2. حفظ الكومنت بالمسارات الجديدة
     const comment = await this.commentRepository.createOne({
       data: {
         userId: user._id,
         postId,
         content,
-        images: files.map((ele) => ele.path),
+        images,
       },
     });
 
+    // 3. ربط الكومنت بالبوست (ملحوظة: يفضل تحط السطر ده في try/catch عشان لو فشل تمسح الصور اللي اترفعت)
     await this.postRepository.updateOne({
       filter: { _id: postId },
       data: {
@@ -85,36 +98,45 @@ export class CommentService {
     return comment;
   }
 
-  // create comment
+  // update comment
   async updateComment(
     { content }: { content: string },
-    files: Express.Multer.File[],
+    files: IFile[] = [],
     user: IUser,
     commentId: string,
   ): Promise<IResponseUpdate> {
-    const existingComment = await this.commentRepository.findById({
-      id: commentId,
+    const existingComment = await this.commentRepository.findOne({
+      filter: { _id: commentId, userId: user._id!.toString() },
     });
 
     if (!existingComment) {
       throw new NotFoundException("Comment not found");
     }
 
+    let updatedImages = existingComment.images || [];
+
+    // لو اليوزر بعت صور جديدة
     if (files?.length > 0) {
-      for (const oldImagePath of existingComment.images || []) {
-        try {
-          await unlink(oldImagePath);
-        } catch (err) {
-          console.error(`Failed to delete old image: ${oldImagePath}`, err);
-        }
+      // 1. ارفع الصور الجديدة الأول (سواء cloudService أو localService)
+      updatedImages = await localService.uploadAssets({
+        files,
+        folder: `Posts/${existingComment.postId}/comments`,
+      });
+
+      // 2. بعد ما الرفع ينجح، امسح الصور القديمة بأمان
+      if (existingComment.images?.length) {
+        await localService.deleteAssets(existingComment.images).catch((err) => {
+          console.error("Failed to delete old images:", err);
+        });
       }
     }
 
+    // 3. حدث البيانات في الداتابيز
     const comment = await this.commentRepository.updateOne({
       filter: { _id: commentId, userId: user._id!.toString() },
       data: {
         content,
-        images: files?.length > 0 ? files.map((ele) => ele.path) : existingComment.images,
+        images: updatedImages,
       },
     });
 

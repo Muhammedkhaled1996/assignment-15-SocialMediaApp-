@@ -11,7 +11,7 @@ export const createComment = (lang: LanguageEnum) => {
       params: z.strictObject({
         postId: generalValidationFields.id(lang),
       }),
-      files: z.array(generalValidationFields.file(lang)).max(1).optional(),
+      files: z.array(generalValidationFields.file(lang)).max(2).optional(),
     })
     .superRefine((data, ctx) => {
       const hasContent = Boolean(data.body?.content?.trim());

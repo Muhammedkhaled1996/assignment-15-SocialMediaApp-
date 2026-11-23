@@ -6,6 +6,9 @@ import { IPagination } from "./../../common/interface/pagination.interface";
 import { IResponseUpdate } from "../../common/interface/responce.interface.js";
 import { IPost } from "./../../common/interface/post.interface";
 import { IUser } from "../../common/interface/user.interface.js";
+import { IFile } from "../../common/types/file.type.js";
+import { cloudService } from "../../common/service/cloud.service.js";
+import mongoose from "mongoose";
 
 export class PostService {
   private userRepository: UserRepository;
@@ -89,12 +92,25 @@ export class PostService {
   }
 
   // create post
-  async createPost({ content }: { content: string }, files: Express.Multer.File[], user: IUser): Promise<IPost> {
+  async createPost({ content }: { content: string }, files: IFile[] = [], user: IUser): Promise<IPost> {
+    // 1. ولّد ID البوست مقدماً
+    const postId = new mongoose.Types.ObjectId();
+
+    // 2. ارفع الصور جوه فولدر خاص بالبوست ده تحديداً!
+    const images = files.length
+      ? await cloudService.uploadAssets({
+          files,
+          folder: `Posts/${user._id}/${postId.toString()}`,
+        })
+      : [];
+
+    // 3. احفظ البوست في الداتابيز بنفس الـ _id
     const post = await this.postRepository.createOne({
       data: {
+        _id: postId,
         userId: user._id,
         content,
-        images: files.map((ele) => ele.path),
+        images,
       },
     });
 
@@ -104,7 +120,7 @@ export class PostService {
   // update post
   async updatePost(
     { content }: { content: string },
-    files: Express.Multer.File[],
+    files: IFile[],
     user: any,
     postId: string,
   ): Promise<IResponseUpdate> {
@@ -115,53 +131,83 @@ export class PostService {
       throw new NotFoundException("Post not found");
     }
 
+    let updatedImages = existingPost.images || [];
+
+    // لو اليوزر بعت صور جديدة
     if (files?.length > 0) {
-      for (const oldImagePath of existingPost.images!) {
-        try {
-          await unlink(oldImagePath);
-        } catch (err) {
-          console.error(`Failed to delete old image: ${oldImagePath}`, err);
-        }
+      // 1. ارفع الصور الجديدة الأول (سواء cloudService أو localService)
+      updatedImages = await cloudService.uploadAssets({
+        files,
+        folder: `Posts/${existingPost.userId}`,
+      });
+
+      // 2. بعد ما الرفع ينجح، امسح الصور القديمة بأمان
+      if (existingPost.images?.length) {
+        await cloudService.deleteAssets(existingPost.images).catch((err) => {
+          console.error("Failed to delete old images:", err);
+        });
       }
     }
+
     const post = await this.postRepository.updateOne({
       filter: { userId: user._id, _id: postId },
       data: {
         content: content ?? existingPost.content,
-        images: files?.length > 0 ? files.map((ele) => ele.path) : existingPost.images,
+        images: updatedImages,
       },
     });
 
     if (post.modifiedCount === 0) {
       throw new NotFoundException("Post not found or no changes made");
     }
+
+    // 2. بعد ما الرفع ينجح، امسح الصور القديمة بأمان
+    if (existingPost.images?.length) {
+      await cloudService.deleteAssets(existingPost.images).catch((err) => {
+        console.error("Failed to delete old images:", err);
+      });
+    }
+
     return post as IResponseUpdate;
   }
 
   //  Soft Delete (الحذف الناعم - نقل لسلة المهملات)
-  async deletePost(user: IUser, postId: string, force : boolean): Promise<IResponseUpdate> {
+  async deletePost(user: IUser, postId: string, force: boolean): Promise<IResponseUpdate> {
     if (force) {
-      const filter: any = {
-        userId: user._id!.toString(),
-        _id: postId,
-        force: true,
-      };
+      // 1. ابحث عن البوست الأول (بما فيهم المحذوفين Soft Delete) عشان تجيب مسارات الصور
+      const post = await this.postRepository.findOne({
+        filter: {
+          _id: postId,
+          userId: user._id!.toString(),
+        },
+        options: { paranoid: false }, // أو حسب طريقتك في تخطي الـ Soft Delete hook في الـ Repository
+      });
 
-      const result = await this.postRepository.deleteOne({ filter });
-
-      if (result.deletedCount === 0) {
+      if (!post) {
         throw new NotFoundException("Post not found or cannot be permanently deleted");
       }
+
+      // 2. امسح الصور من الكلاود (أو اللوكال) لو البوست فيه صور
+      await cloudService
+        .deleteFolderByPrefix({ prefix: `Posts/${user._id}/${postId}` }) // <-- اتأكد إن ده نفس مسار الرفع بالظبط!
+        .catch((err) => {
+          console.error("Failed to delete post folder:", err);
+        });
+
+      // 3. امسح البوست نهائياً من الداتابيز
+      const result = await this.postRepository.deleteOne({
+        filter: { _id: postId, userId: user._id!.toString() },
+      });
 
       return result as unknown as IResponseUpdate;
     }
 
-    // 2. إذا كان حذف ناعم عادي (Soft Delete)
+    // 2. إذا كان حذف ناعم عادي (Soft Delete) -> هنا مش بنمسح الصور عشان لو اليوزر عمل Restore
     const post = await this.postRepository.updateOne({
       filter: {
         userId: user._id!.toString(),
         _id: postId,
-        deletedAt: { $exists: false }, // التأكد إنه غير محذوف مسبقاً
+        deletedAt: { $exists: false },
       },
       data: { deletedAt: new Date() },
     });

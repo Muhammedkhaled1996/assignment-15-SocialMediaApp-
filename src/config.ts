@@ -38,9 +38,3 @@ export const AWS_ACCESS_KEY_ID: string = process.env.AWS_ACCESS_KEY_ID as string
 export const AWS_SECRET_ACCESS_KEY: string = process.env.AWS_SECRET_ACCESS_KEY as string;
 export const AWS_REGION: string = process.env.AWS_REGION as string;
 export const AWS_BUCKET_NAME: string = process.env.AWS_BUCKET_NAME as string;
-
-// attachment storage
-export const ATTACHMENT_STORAGE: string = process.env.ATTACHMENT_STORAGE as string;
-
-// attachment storage url
-export const ATTACHMENT_STORAGE_URL: string = `https://${AWS_BUCKET_NAME}.s3.${AWS_REGION}.amazonaws.com/`;

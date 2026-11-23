@@ -5,12 +5,41 @@ const followStatus_enum_js_1 = require("../../common/enum/followStatus.enum.js")
 const domain_exception_js_1 = require("../../common/exception/domain.exception.js");
 const user_repository_js_1 = require("../../common/repository/user.repository.js");
 const encryption_security_js_1 = require("../../common/security/encryption.security.js");
+const cloud_service_1 = require("./../../common/service/cloud.service");
+const local_service_js_1 = require("../../common/service/local.service.js");
 class UserService {
     userRepository;
+    cloudService;
+    localService;
     constructor() {
         this.userRepository = new user_repository_js_1.UserRepository();
+        this.cloudService = cloud_service_1.cloudService;
+        this.localService = local_service_js_1.localService;
     }
     Profile(user) {
+        return user;
+    }
+    async profileImage(file, user) {
+        if (!file) {
+            throw new domain_exception_js_1.BadRequestException("No image was uploaded or path is missing");
+        }
+        if (user.image) {
+            await cloud_service_1.cloudService.deleteAsset(user.image);
+        }
+        user.image = await cloud_service_1.cloudService.uploadAsset({ file, folder: `User/${user._id.toString()}/profile` });
+        await user.save();
+        return user;
+    }
+    async coverImages(files, user) {
+        if (!files?.length) {
+            throw new domain_exception_js_1.BadRequestException("No image was uploaded or path is missing");
+        }
+        const oldCoverImages = user.coverImage;
+        if (oldCoverImages?.length) {
+            await cloud_service_1.cloudService.deleteAssets(oldCoverImages);
+        }
+        user.coverImage = await cloud_service_1.cloudService.uploadAssets({ files, folder: `User/${user._id.toString()}/cover` });
+        await user.save();
         return user;
     }
     async update(user, { userName, phone, gender }) {

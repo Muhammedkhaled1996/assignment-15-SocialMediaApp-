@@ -1,11 +1,11 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.commentService = exports.CommentService = void 0;
-const promises_1 = require("node:fs/promises");
 const domain_exception_js_1 = require("../../common/exception/domain.exception.js");
 const post_repository_js_1 = require("../../common/repository/post.repository.js");
 const user_repository_js_1 = require("../../common/repository/user.repository.js");
 const comment_repository_js_1 = require("../../common/repository/comment.repository.js");
+const local_service_js_1 = require("../../common/service/local.service.js");
 class CommentService {
     userRepository;
     postRepository;
@@ -51,13 +51,19 @@ class CommentService {
         }
         return comment;
     }
-    async createComment({ content }, postId, files, user) {
+    async createComment({ content }, postId, files = [], user) {
+        const images = files.length
+            ? await local_service_js_1.localService.uploadAssets({
+                files,
+                folder: `Posts/${postId}/comments`,
+            })
+            : [];
         const comment = await this.commentRepository.createOne({
             data: {
                 userId: user._id,
                 postId,
                 content,
-                images: files.map((ele) => ele.path),
+                images,
             },
         });
         await this.postRepository.updateOne({
@@ -68,28 +74,30 @@ class CommentService {
         });
         return comment;
     }
-    async updateComment({ content }, files, user, commentId) {
-        const existingComment = await this.commentRepository.findById({
-            id: commentId,
+    async updateComment({ content }, files = [], user, commentId) {
+        const existingComment = await this.commentRepository.findOne({
+            filter: { _id: commentId, userId: user._id.toString() },
         });
         if (!existingComment) {
             throw new domain_exception_js_1.NotFoundException("Comment not found");
         }
+        let updatedImages = existingComment.images || [];
         if (files?.length > 0) {
-            for (const oldImagePath of existingComment.images || []) {
-                try {
-                    await (0, promises_1.unlink)(oldImagePath);
-                }
-                catch (err) {
-                    console.error(`Failed to delete old image: ${oldImagePath}`, err);
-                }
+            updatedImages = await local_service_js_1.localService.uploadAssets({
+                files,
+                folder: `Posts/${existingComment.postId}/comments`,
+            });
+            if (existingComment.images?.length) {
+                await local_service_js_1.localService.deleteAssets(existingComment.images).catch((err) => {
+                    console.error("Failed to delete old images:", err);
+                });
             }
         }
         const comment = await this.commentRepository.updateOne({
             filter: { _id: commentId, userId: user._id.toString() },
             data: {
                 content,
-                images: files?.length > 0 ? files.map((ele) => ele.path) : existingComment.images,
+                images: updatedImages,
             },
         });
         return comment;

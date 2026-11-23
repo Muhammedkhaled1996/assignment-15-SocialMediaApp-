@@ -4,16 +4,55 @@ import { IPagination } from "../../common/interface/pagination.interface.js";
 import { IFollowItem, IUser } from "../../common/interface/user.interface.js";
 import { UserRepository } from "../../common/repository/user.repository.js";
 import { encryption } from "../../common/security/encryption.security.js";
+import { IFile } from "../../common/types/file.type.js";
+import { HUser } from "../../DB/module/user.model.js";
 import { updateDto } from "./dto/user.dto.js";
+import { cloudService, CloudService } from "./../../common/service/cloud.service";
+import { localService, LocalService } from "../../common/service/local.service.js";
 
 export class UserService {
   private userRepository: UserRepository;
+  private readonly cloudService: CloudService;
+  private readonly localService: LocalService;
   constructor() {
     this.userRepository = new UserRepository();
+    this.cloudService = cloudService;
+    this.localService = localService;
   }
 
   // get profile
   Profile(user: IUser) {
+    return user;
+  }
+
+  // insert profile image
+  async profileImage(file: IFile | undefined, user: HUser): Promise<HUser> {
+    if (!file) {
+      throw new BadRequestException("No image was uploaded or path is missing");
+    }
+
+    if (user.image) {
+      await cloudService.deleteAsset(user.image);
+    }
+
+    user.image = await cloudService.uploadAsset({ file, folder: `User/${user._id.toString()}/profile` });
+    await user.save();
+    return user;
+  }
+
+  // insert cover images
+  async coverImages(files: IFile[] | undefined, user: HUser): Promise<HUser> {
+    if (!files?.length) {
+      throw new BadRequestException("No image was uploaded or path is missing");
+    }
+
+    const oldCoverImages = user.coverImage;
+    if (oldCoverImages?.length) {
+      await cloudService.deleteAssets(oldCoverImages);
+    }
+
+    user.coverImage = await cloudService.uploadAssets({ files, folder: `User/${user._id.toString()}/cover` });
+    await user.save();
     return user;
   }
 

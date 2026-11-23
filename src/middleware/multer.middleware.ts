@@ -1,44 +1,59 @@
+// middleware/multer.middleware.ts
 import { NextFunction, Request, RequestHandler, Response } from "express";
+import { Multer } from "multer";
 import { BadRequestException } from "../common/exception";
-import { processMulterUpload as cloudprocessMulterUpload } from "../common/utils/multer/cloud.multer";
-import { processMulterUpload as localprocessMulterUpload } from "../common/utils/multer/local.multer";
-import { AttachmentEnum } from "../common/enum/attachment.enum";
+import { cloudFileUpload, processMulterUploadCloud } from "../common/utils/multer/cloud.multer";
+import { localFileUpload, processMulterUpload } from "../common/utils/multer/local.multer";
+import { AttachmentEnum, StorageApproach } from "../common/enum";
 
 export const uploadMiddleware = ({
-  isRequired = true,
-  multerMiddleware,
-  customPath = "general",
+  upload,
   validation = [],
-  storageApproach = AttachmentEnum.local,
+  storageApproach = AttachmentEnum.cloud,
+  maxFileSize = 5,
+  isRequired = true,
+  localStorageType = StorageApproach.MEMORY,
 }: {
-  isRequired: boolean;
-  multerMiddleware: RequestHandler;
-  customPath: string;
+  upload: (multerInstance: Multer) => RequestHandler;
   validation: string[];
-  storageApproach: AttachmentEnum;
+  storageApproach?: AttachmentEnum;
+  maxFileSize?: number;
+  isRequired?: boolean;
+  localStorageType?: StorageApproach;
 }) => {
+  // 1. الـ Middleware بيختار cloudFileUpload أو localFileUpload لوحده بناءً على storageApproach
+  const multerInstance =
+    storageApproach === AttachmentEnum.cloud
+      ? cloudFileUpload({ maxFileSize })
+      : localFileUpload({ maxFileSize, storageApproach: localStorageType });
+
+  // 2. بيديك الـ multerInstance عشان تنادي عليه .single أو .array أو .fields بطبيعتهم
+  const multerHandler = upload(multerInstance);
+
   return (req: Request, res: Response, next: NextFunction) => {
-    multerMiddleware(req, res, async (error: any) => {
+    multerHandler(req, res, async (error: any) => {
       if (error) {
-        next(new Error(error.message, { cause: { status: 400 } }));
-        return;
+        return next(new Error(error.message, { cause: { status: 400 } }));
       }
 
       try {
-        if (
-          isRequired &&
-          !req.file &&
-          !(Array.isArray(req.files) && req.files.length) &&
-          !(typeof req.files == "object" && Object.keys(req.files)?.length)
-        ) {
-          next(new BadRequestException("file is required"));
-          return;
+        const hasFiles =
+          Boolean(req.file) ||
+          (Array.isArray(req.files) && req.files.length > 0) ||
+          (typeof req.files === "object" && req.files !== null && Object.keys(req.files).length > 0);
+
+        if (isRequired && !hasFiles) {
+          return next(new BadRequestException("File is required"));
+        }
+
+        if (!hasFiles) {
+          return next();
         }
 
         if (storageApproach === AttachmentEnum.cloud) {
-          await cloudprocessMulterUpload({ customPath, validation, req });
+          await processMulterUploadCloud({ validation, req });
         } else {
-          await localprocessMulterUpload({ customPath, validation, req });
+          await processMulterUpload({ validation, req });
         }
 
         next();

@@ -9,8 +9,10 @@ import { IPagination } from "../../common/interface/pagination.interface";
 import { validation } from "../../middleware/validation.middleware";
 import * as validators from "./posts.validation";
 import { IPost } from "../../common/interface/post.interface";
-import { fileValidation, localFileUpload } from "../../common/utils/multer";
+import { cloudFileUpload, fileValidation, localFileUpload } from "../../common/utils/multer";
 import { AttachmentEnum, StorageApproach, TokenEnum } from "../../common/enum";
+import { IFile } from "../../common/types/file.type";
+import { IUser } from "../../common/interface/user.interface";
 
 const router = Router({ caseSensitive: true, strict: true });
 
@@ -53,15 +55,14 @@ router.post(
     next();
   },
   uploadMiddleware({
-    multerMiddleware: localFileUpload({ maxFileSize: 5, storageApproach: StorageApproach.DISK }).array("images"),
+    upload: (m) => m.array("images"),
     validation: fileValidation.image,
-    customPath: "posts",
     isRequired: false,
     storageApproach: AttachmentEnum.cloud,
   }),
   validation(validators.createPost),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost>> => {
-    const data = await postService.createPost(req.body, req.files as Express.Multer.File[], req.user as any);
+    const data = await postService.createPost(req.body, req.files as IFile[], req.user as any);
     return { data, status: 201 };
   }),
 );
@@ -69,16 +70,10 @@ router.post(
 // update post
 router.patch(
   "/:postId",
-  async (req: Request, res: Response, next: NextFunction) => {
-    if (req.headers["authorization"]) {
-      await bearerAuth({ req });
-    }
-    next();
-  },
+  authentication(),
   uploadMiddleware({
-    multerMiddleware: localFileUpload({ maxFileSize: 5, storageApproach: StorageApproach.DISK }).array("images"),
+    upload: (m) => m.array("images"),
     validation: fileValidation.image,
-    customPath: "posts",
     isRequired: false,
     storageApproach: AttachmentEnum.cloud,
   }),
@@ -86,8 +81,8 @@ router.patch(
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponseUpdate> => {
     const data = await postService.updatePost(
       req.body,
-      req.files as Express.Multer.File[],
-      req.user as any,
+      req.files as IFile[],
+      req.user as IUser,
       req.params.postId as string,
     );
     return { data } as unknown as IResponseUpdate;
