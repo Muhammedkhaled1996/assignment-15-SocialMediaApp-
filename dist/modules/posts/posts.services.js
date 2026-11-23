@@ -9,11 +9,20 @@ const post_repository_js_1 = require("../../common/repository/post.repository.js
 const user_repository_js_1 = require("../../common/repository/user.repository.js");
 const cloud_service_js_1 = require("../../common/service/cloud.service.js");
 const mongoose_1 = __importDefault(require("mongoose"));
+const notification_repository_js_1 = require("../../common/repository/notification.repository.js");
+const notificationTypes_enum_js_1 = require("../../common/enum/notificationTypes.enum.js");
+const followStatus_enum_js_1 = require("../../common/enum/followStatus.enum.js");
+const notification_service_js_1 = require("../../common/service/notification.service.js");
+const toObjectId_js_1 = require("../../common/utils/toObjectId.js");
 class PostService {
     userRepository;
+    notificcationRepository;
+    notificationService;
     postRepository;
     constructor() {
         this.userRepository = new user_repository_js_1.UserRepository();
+        this.notificationService = notification_service_js_1.notificationService;
+        this.notificcationRepository = new notification_repository_js_1.NotificationRepository();
         this.postRepository = new post_repository_js_1.PostRepository();
     }
     getPosts() {
@@ -98,6 +107,17 @@ class PostService {
                 images,
             },
         });
+        const acceptedFollowers = user.followers?.filter((f) => f.status === followStatus_enum_js_1.FollowStatus.ACCEPTED) || [];
+        if (acceptedFollowers.length > 0) {
+            Promise.all(acceptedFollowers.map((follower) => this.notificationService.notifyUser({
+                recipientId: new mongoose_1.default.Types.ObjectId(follower.id.toString()),
+                senderId: new mongoose_1.default.Types.ObjectId(user._id.toString()),
+                targetId: postId,
+                type: notificationTypes_enum_js_1.NotificationsTypesEnum.POST,
+                title: "New Post",
+                body: `${user.userName || user.firstName} shared a new post${content ? `: "${content.slice(0, 30)}..."` : ""}`,
+            })));
+        }
         return post;
     }
     async updatePost({ content }, files, user, postId) {
@@ -178,20 +198,37 @@ class PostService {
         if (!existingPost) {
             throw new domain_exception_js_1.NotFoundException("Post not found");
         }
-        const isLiked = Array.isArray(existingPost.likes) && existingPost?.likes?.includes(user._id?.toString());
-        let updateData;
-        if (isLiked) {
-            updateData = { $pull: { likes: user._id } };
-        }
-        else {
-            updateData = { $push: { likes: user._id } };
-        }
+        const isLiked = Array.isArray(existingPost.likes) && existingPost.likes.some((id) => id.toString() === user._id?.toString());
+        const updateData = isLiked ? { $pull: { likes: user._id } } : { $addToSet: { likes: user._id } };
         const post = await this.postRepository.updateOne({
             filter: { _id: postId },
             data: updateData,
         });
         if (post.modifiedCount === 0) {
             throw new domain_exception_js_1.NotFoundException("Post not found or no changes made");
+        }
+        const postOwnerId = existingPost.userId;
+        if (postOwnerId && postOwnerId.toString() !== user._id.toString()) {
+            if (!isLiked) {
+                await this.notificationService.notifyUser({
+                    recipientId: new mongoose_1.default.Types.ObjectId(postOwnerId.toString()),
+                    senderId: new mongoose_1.default.Types.ObjectId(user._id.toString()),
+                    targetId: new mongoose_1.default.Types.ObjectId(postId),
+                    type: notificationTypes_enum_js_1.NotificationsTypesEnum.LIKE,
+                    title: "New Like",
+                    body: `${user.userName || user.firstName} liked your post`,
+                });
+            }
+            else {
+                await this.notificcationRepository.deleteOne({
+                    filter: {
+                        recipient_id: (0, toObjectId_js_1.toObjectId)(postOwnerId.toString()),
+                        sender_id: (0, toObjectId_js_1.toObjectId)(user._id.toString()),
+                        target_id: (0, toObjectId_js_1.toObjectId)(postId),
+                        type: notificationTypes_enum_js_1.NotificationsTypesEnum.LIKE,
+                    },
+                });
+            }
         }
         return post;
     }
@@ -202,17 +239,27 @@ class PostService {
         if (!existingPost) {
             throw new domain_exception_js_1.NotFoundException("Post not found");
         }
-        const isShared = Array.isArray(existingPost.shares) && existingPost?.shares?.includes(user._id?.toString());
-        let updateData;
+        const isShared = Array.isArray(existingPost.shares) && existingPost.shares.some((id) => id.toString() === user._id?.toString());
         if (isShared) {
-            throw new domain_exception_js_1.NotFoundException("Post already shared by this user");
+            throw new domain_exception_js_1.ConflictException("Post already shared by this user");
         }
         const post = await this.postRepository.updateOne({
             filter: { _id: postId },
-            data: { $push: { shares: user._id } },
+            data: { $addToSet: { shares: user._id } },
         });
         if (post.modifiedCount === 0) {
             throw new domain_exception_js_1.NotFoundException("Post not found or no changes made");
+        }
+        const postOwnerId = existingPost.userId;
+        if (postOwnerId && postOwnerId.toString() !== user._id.toString()) {
+            await this.notificationService.notifyUser({
+                recipientId: new mongoose_1.default.Types.ObjectId(postOwnerId.toString()),
+                senderId: new mongoose_1.default.Types.ObjectId(user._id.toString()),
+                targetId: new mongoose_1.default.Types.ObjectId(postId),
+                type: notificationTypes_enum_js_1.NotificationsTypesEnum.SHARE,
+                title: "Post Shared",
+                body: `${user.userName || user.firstName} shared your post`,
+            });
         }
         return post;
     }

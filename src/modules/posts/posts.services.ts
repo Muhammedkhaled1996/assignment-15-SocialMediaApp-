@@ -1,5 +1,5 @@
 import { unlink } from "node:fs/promises";
-import { NotFoundException } from "../../common/exception/domain.exception.js";
+import { ConflictException, NotFoundException } from "../../common/exception/domain.exception.js";
 import { PostRepository } from "../../common/repository/post.repository.js";
 import { UserRepository } from "../../common/repository/user.repository.js";
 import { IPagination } from "./../../common/interface/pagination.interface";
@@ -9,12 +9,21 @@ import { IUser } from "../../common/interface/user.interface.js";
 import { IFile } from "../../common/types/file.type.js";
 import { cloudService } from "../../common/service/cloud.service.js";
 import mongoose from "mongoose";
+import { NotificationRepository } from "../../common/repository/notification.repository.js";
+import { NotificationsTypesEnum } from "../../common/enum/notificationTypes.enum.js";
+import { FollowStatus } from "../../common/enum/followStatus.enum.js";
+import { notificationService, NotificationService } from "../../common/service/notification.service.js";
+import { toObjectId } from "../../common/utils/toObjectId.js";
 
 export class PostService {
   private userRepository: UserRepository;
+  private notificcationRepository: NotificationRepository;
+  private notificationService: NotificationService;
   private postRepository: PostRepository;
   constructor() {
     this.userRepository = new UserRepository();
+    this.notificationService = notificationService;
+    this.notificcationRepository = new NotificationRepository();
     this.postRepository = new PostRepository();
   }
 
@@ -113,6 +122,24 @@ export class PostService {
         images,
       },
     });
+
+    // 4. (اختياري) إرسال إشعار للمتابعين المقبولين فقط
+    const acceptedFollowers = user.followers?.filter((f) => f.status === FollowStatus.ACCEPTED) || [];
+
+    if (acceptedFollowers.length > 0) {
+      Promise.all(
+        acceptedFollowers.map((follower) =>
+          this.notificationService.notifyUser({
+            recipientId: new mongoose.Types.ObjectId(follower.id.toString()),
+            senderId: new mongoose.Types.ObjectId(user._id!.toString()),
+            targetId: postId,
+            type: NotificationsTypesEnum.POST,
+            title: "New Post",
+            body: `${user.userName || user.firstName} shared a new post${content ? `: "${content.slice(0, 30)}..."` : ""}`,
+          }),
+        ),
+      );
+    }
 
     return post;
   }
@@ -229,15 +256,10 @@ export class PostService {
       throw new NotFoundException("Post not found");
     }
 
-    const isLiked = Array.isArray(existingPost.likes) && existingPost?.likes?.includes(user._id?.toString());
+    const isLiked =
+      Array.isArray(existingPost.likes) && existingPost.likes.some((id) => id.toString() === user._id?.toString());
 
-    let updateData;
-
-    if (isLiked) {
-      updateData = { $pull: { likes: user._id } };
-    } else {
-      updateData = { $push: { likes: user._id } };
-    }
+    const updateData = isLiked ? { $pull: { likes: user._id } } : { $addToSet: { likes: user._id } };
 
     const post = await this.postRepository.updateOne({
       filter: { _id: postId },
@@ -246,6 +268,33 @@ export class PostService {
 
     if (post.modifiedCount === 0) {
       throw new NotFoundException("Post not found or no changes made");
+    }
+
+    const postOwnerId = existingPost.userId;
+
+    // نتأكد إن اللي عمل لايك مش هو نفسه صاحب البوست
+    if (postOwnerId && postOwnerId.toString() !== user._id!.toString()) {
+      if (!isLiked) {
+        // 1. حالة الـ Like: ابعت واحفظ الإشعار
+        await this.notificationService.notifyUser({
+          recipientId: new mongoose.Types.ObjectId(postOwnerId.toString()),
+          senderId: new mongoose.Types.ObjectId(user._id!.toString()),
+          targetId: new mongoose.Types.ObjectId(postId),
+          type: NotificationsTypesEnum.LIKE,
+          title: "New Like",
+          body: `${user.userName || user.firstName} liked your post`,
+        });
+      } else {
+        // 2. حالة الـ Unlike: امسح الإشعار القديم من الداتابيز
+        await this.notificcationRepository.deleteOne({
+          filter: {
+            recipient_id: toObjectId(postOwnerId.toString()),
+            sender_id: toObjectId(user._id!.toString()),
+            target_id: toObjectId(postId),
+            type: NotificationsTypesEnum.LIKE,
+          },
+        });
+      }
     }
 
     return post as IResponseUpdate;
@@ -261,21 +310,34 @@ export class PostService {
       throw new NotFoundException("Post not found");
     }
 
-    const isShared = Array.isArray(existingPost.shares) && existingPost?.shares?.includes(user._id?.toString());
-
-    let updateData;
+    const isShared =
+      Array.isArray(existingPost.shares) && existingPost.shares.some((id) => id.toString() === user._id?.toString());
 
     if (isShared) {
-      throw new NotFoundException("Post already shared by this user");
+      throw new ConflictException("Post already shared by this user");
     }
 
     const post = await this.postRepository.updateOne({
       filter: { _id: postId },
-      data: { $push: { shares: user._id } },
+      data: { $addToSet: { shares: user._id } },
     });
 
     if (post.modifiedCount === 0) {
       throw new NotFoundException("Post not found or no changes made");
+    }
+
+    // إرسال إشعار لصاحب البوست الأصلي (بشرط ميكونش هو اللي عمل شير لبوسته)
+    const postOwnerId = existingPost.userId; // أو createdBy حسب اسم الحقل في IPost عندك
+
+    if (postOwnerId && postOwnerId.toString() !== user._id!.toString()) {
+      await this.notificationService.notifyUser({
+        recipientId: new mongoose.Types.ObjectId(postOwnerId.toString()),
+        senderId: new mongoose.Types.ObjectId(user._id!.toString()),
+        targetId: new mongoose.Types.ObjectId(postId),
+        type: NotificationsTypesEnum.SHARE, // تأكد إن SHARE موجودة في الـ Enum
+        title: "Post Shared",
+        body: `${user.userName || user.firstName} shared your post`,
+      });
     }
 
     return post as IResponseUpdate;

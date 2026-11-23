@@ -13,11 +13,13 @@ const config_1 = require("../../config");
 class AuthenticationService {
     userRepository;
     cacheService;
+    notificationService;
     client;
     token;
     constructor() {
         this.userRepository = new repository_1.UserRepository();
         this.cacheService = service_1.cacheService;
+        this.notificationService = service_1.notificationService;
         this.client = new google_auth_library_1.OAuth2Client();
         this.token = service_1.tokenSecurityService;
     }
@@ -73,7 +75,7 @@ class AuthenticationService {
                 password,
                 userName,
                 phone,
-                provider
+                provider,
             },
         });
         await this.sendEmailOtp({ account, subject: enum_1.EmailSubjectEnum.CONFIRM_EMAIL });
@@ -111,7 +113,7 @@ class AuthenticationService {
         return;
     }
     async login(inputs, issuer) {
-        const { email, password } = inputs;
+        const { email, password, FCM } = inputs;
         const user = (await this.userRepository.findOne({
             filter: { email, provider: enum_1.providerEnum.SYSTEM, confirmEmail: { $exists: true } },
         }));
@@ -126,8 +128,21 @@ class AuthenticationService {
         if (!match) {
             throw new exception_1.NotFoundException("Invalid credentials");
         }
-        await this.cacheService.del({ key: [(0, utils_1.UserLoginTrailsKey)({ email, subject: "LOGIN" })] });
         const { access_token, refresh_token } = await this.token.createLoginCredentials(user, issuer);
+        const userId = user._id.toString();
+        const oldTokens = await this.notificationService.getFCMs({ userId });
+        if (oldTokens && oldTokens.length > 0) {
+            await this.notificationService.sendNotifications({
+                tokens: oldTokens,
+                notification: {
+                    title: "New Login Session",
+                    body: "A new login to your account was detected.",
+                },
+            });
+        }
+        if (FCM) {
+            await this.notificationService.addFCM({ userId, FCMToken: FCM });
+        }
         return { access_token, refresh_token };
     }
     async rotateToken(payload, user) {
@@ -170,7 +185,8 @@ class AuthenticationService {
         };
     }
     async logout(payload, user, inputs) {
-        const { action } = inputs;
+        const { action, FCM } = inputs;
+        const userId = user._id.toString();
         switch (action) {
             case enum_1.LogoutEnum.ALL:
                 user.changeCredentialsTime = new Date();
@@ -181,9 +197,13 @@ class AuthenticationService {
                 if (keysCount && keysCount.length > 0) {
                     await this.cacheService.del({ key: keysCount });
                 }
+                await this.notificationService.removeFCMUser({ userId });
                 break;
             default:
                 await this.token.createRevokeToken({ payload });
+                if (FCM) {
+                    await this.notificationService.removeFCM({ userId, FCMToken: FCM });
+                }
                 break;
         }
         return;

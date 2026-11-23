@@ -10,9 +10,11 @@ import { rateLimiterService } from "./common/utils";
 import helmet from "helmet";
 import morgan from "morgan";
 import { commentsController } from "./modules/comment";
-import { cloudService } from "./common/service";
+import { cloudService, notificationService } from "./common/service";
 import { promisify } from "node:util";
 import { pipeline } from "node:stream";
+import { ConflictException } from "./common/exception";
+import { notificationController } from "./modules/notification";
 const s3ResponsePipe = promisify(pipeline);
 
 const app: express.Application = express();
@@ -40,6 +42,35 @@ app.all("/", async (req: express.Request, res: express.Response, next: express.N
   return;
 });
 
+
+app.get("/uploads/preSigned/*path", async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  try {
+    const pathSegments = Array.isArray(req.params.path) ? req.params.path : String(req.params.path).split("/");
+
+    const Key = pathSegments.join("/");
+    const { download = "false", filename = pathSegments.at(-1) || "file" } = req.query as {
+      download?: "true" | "false";
+      filename?: string;
+    };
+
+    // Ensure createPreSignedFetchAssetLink attaches ResponseContentDisposition when download === "true"
+    const url = await cloudService.createPreSignedFetchAssetLink({
+      Key,
+      download,
+      filename,
+    });
+
+    // Option A: If returning JSON to your frontend:
+    return res.status(200).json({ message: "Done", url });
+
+    // Option B: If opening this endpoint directly in the browser to trigger download/view:
+    // return res.redirect(url);
+  } catch (error) {
+    console.error({ error });
+    return next(new ConflictException((error as Error)?.message || "Something went wrong"));
+  }
+});
+
 app.get("/uploads/*path", async (req: express.Request, res: express.Response, next: express.NextFunction) => {
   try {
     const Key = (req.params.path as string[]).join("/");
@@ -65,5 +96,6 @@ app.use("/auth", authenticationController);
 app.use("/user", usersController);
 app.use("/post", postsController);
 app.use("/comment", commentsController);
+app.use("/notification", notificationController);
 
 app.use(globalErrorHandling);

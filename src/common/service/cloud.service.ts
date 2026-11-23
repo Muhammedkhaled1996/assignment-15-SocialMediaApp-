@@ -12,12 +12,20 @@ import {
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
-import { APPLICATIION_NAME, AWS_ACCESS_KEY_ID, AWS_BUCKET_NAME, AWS_REGION, AWS_SECRET_ACCESS_KEY } from "../../config";
+import {
+  APPLICATIION_NAME,
+  AWS_ACCESS_KEY_ID,
+  AWS_BUCKET_NAME,
+  AWS_REGION,
+  AWS_S3_EXPIRES_IN,
+  AWS_SECRET_ACCESS_KEY,
+} from "../../config";
 import { randomUUID } from "node:crypto";
 import { BadRequestException } from "../exception";
 import path from "node:path";
 import { IFile } from "../types/file.type";
 import { Progress, Upload } from "@aws-sdk/lib-storage";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 export class CloudService {
   private client: S3Client;
@@ -34,6 +42,58 @@ export class CloudService {
 
   private generateKey({ folder = "public", file }: { folder?: string; file: IFile }) {
     return `${APPLICATIION_NAME}/${folder}/${randomUUID()}${path.extname(file.originalname)}`;
+  }
+
+  async createPreSignedUploadAssetURL({
+    Bucket = AWS_BUCKET_NAME,
+    folder = "public",
+    ContentType,
+    OriginalName,
+    expiresIn = AWS_S3_EXPIRES_IN,
+  }: {
+    Bucket?: string;
+    folder?: string;
+    ContentType: string;
+    OriginalName: string;
+    expiresIn?: number;
+  }): Promise<{ url: string; key: string }> {
+    const command = new PutObjectCommand({
+      Bucket,
+      Key: this.generateKey({ folder, file: { originalname: OriginalName } as IFile }),
+      ContentType,
+    });
+
+    if (!command.input.Key) {
+      throw new BadRequestException("Fail to upload asset");
+    }
+
+    const url = await getSignedUrl(this.client, command, { expiresIn });
+
+    return { url, key: command.input.Key };
+  }
+
+  async createPreSignedFetchAssetLink({
+    Bucket = AWS_BUCKET_NAME,
+    Key,
+    expiresIn = AWS_S3_EXPIRES_IN,
+    download = "false",
+    filename,
+  }: {
+    Key: string;
+    Bucket?: string;
+    expiresIn?: number;
+    download?: "false" | "true";
+    filename?: string | undefined;
+  }): Promise<string> {
+    const safeFilename = (filename || Key.split("/").pop() || "download").replace(/"/g, "");
+
+    const command = new GetObjectCommand({
+      Bucket,
+      Key,
+      ResponseContentDisposition: download === "true" ? `attachment; filename="${safeFilename}"` : undefined,
+    });
+
+    return await getSignedUrl(this.client, command, { expiresIn });
   }
 
   async uploadAsset({

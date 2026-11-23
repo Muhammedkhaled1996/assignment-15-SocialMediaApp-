@@ -105,6 +105,9 @@ export const followUser = (lang: LanguageEnum) => {
     params: z.strictObject({
       id: generalValidationFields.id(lang),
     }),
+    body: z.strictObject({
+      FCM: z.string().optional(),
+    }),
   });
 };
 

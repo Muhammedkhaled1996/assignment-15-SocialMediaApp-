@@ -99,6 +99,9 @@ const followUser = (lang) => {
         params: zod_1.z.strictObject({
             id: utils_1.generalValidationFields.id(lang),
         }),
+        body: zod_1.z.strictObject({
+            FCM: zod_1.z.string().optional(),
+        }),
     });
 };
 exports.followUser = followUser;

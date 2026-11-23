@@ -7,7 +7,6 @@ import * as validators from "./authentication.validation";
 import { rateLimiterService } from "../../common/utils";
 import { TokenEnum } from "../../common/enum";
 import { HUser } from "../../DB/module";
-import { cacheService } from "../../common/service";
 import { getIssuer } from "../../common/utils/issuer";
 
 const router = Router({ caseSensitive: true, strict: true });
@@ -44,7 +43,7 @@ router.patch(
 );
 
 // login with system
-const loginLimiter = rateLimiterService.generateLimiter({ limit: 10, ttl: 5, skipSuccessfulRequests: true });
+const loginLimiter = rateLimiterService.generateLimiter({ limit: 20, ttl: 1, skipSuccessfulRequests: true });
 
 router.post(
   "/login",
@@ -53,7 +52,6 @@ router.post(
 
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<object>> => {
     const data = await authenticationService.login(req.validate.body, getIssuer(req));
-    if (req.rateLimit?.key) await cacheService.del({ key: req.rateLimit.key });
     return { data };
   }),
 );

@@ -19,3 +19,4 @@ __exportStar(require("./responce.interface"), exports);
 __exportStar(require("./pagination.interface"), exports);
 __exportStar(require("./post.interface"), exports);
 __exportStar(require("./comment.interface"), exports);
+__exportStar(require("./notification.interface"), exports);

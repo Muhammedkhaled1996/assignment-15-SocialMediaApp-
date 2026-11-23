@@ -114,4 +114,14 @@ router.patch(
   }),
 );
 
+// share post
+router.patch(
+  "/like/:postId",
+  authentication(),
+  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponseUpdate> => {
+    const data = await postService.likeUnlikePost(req.user, req.params.postId as string);
+    return { data } as unknown as IResponseUpdate;
+  }),
+);
+
 export default router;

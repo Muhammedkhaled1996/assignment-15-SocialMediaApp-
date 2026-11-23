@@ -37,6 +37,17 @@ router.patch(
   }),
 );
 
+// get preSigned profile image url upload
+router.patch(
+  "/presigned-url-profile-image",
+  authentication(),
+  responceFormatter(async (req: Request, res: Response): Promise<IResponse<string>> => {
+    const url = await UserService.preSignedUrl(req.body, req.user as HUser);
+    return {
+      data: url,
+    };
+  }),
+);
 // upload cover images
 router.patch(
   "/cover-images",
@@ -78,7 +89,7 @@ router.post(
   authentication(),
   validation(validator.followUser),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    await UserService.followUser(req.user._id!.toString(), req.validate.params);
+    await UserService.followUser(req.user as HUser, req.validate.params.id, req.validate.body?.FCM);
   }),
 );
 

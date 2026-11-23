@@ -6,6 +6,7 @@ export const loginSchema = (lang: LanguageEnum) => {
   return z.strictObject({
     email: generalValidationFields.email(lang),
     password: generalValidationFields.password(lang),
+    FCM: z.string().optional(),
   });
 };
 
@@ -27,7 +28,7 @@ export const signup = (lang: LanguageEnum) => {
         phone: generalValidationFields.phone(lang),
         gender: generalValidationFields.gender(lang),
         role: z.enum(UserRole).optional(),
-        provider:z.enum(providerEnum).optional(),
+        provider: z.enum(providerEnum).optional(),
       })
       .superRefine((data, ctx) => {
         generalValidationFields.matchFields({ original: "password", copy: "confirmPassword", data, ctx, lang });

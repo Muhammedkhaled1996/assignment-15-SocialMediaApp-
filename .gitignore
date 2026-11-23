@@ -3,3 +3,7 @@
 node_modules
 assets
 Assignment.docx
+testLamda
+Application_FCM_FE
+notificationtxt.txt
+src/config/*firebase-adminsdk*.json

@@ -18,3 +18,4 @@ __exportStar(require("./cache.service"), exports);
 __exportStar(require("./token.service"), exports);
 __exportStar(require("./cloud.service"), exports);
 __exportStar(require("./local.service"), exports);
+__exportStar(require("./notification.service"), exports);

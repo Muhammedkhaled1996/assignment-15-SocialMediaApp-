@@ -1,21 +1,22 @@
 import { TokenEnum } from "../common/enum/TokenEnum.js";
 import type { NextFunction, Request, Response } from "express";
-import { ForbiddenException } from "../common/exception/domain.exception.js";
+import { ForbiddenException, UnauthorizedException } from "../common/exception/domain.exception.js";
 import { tokenSecurityService } from "../common/service/token.service.js";
 
 export const bearerAuth = async ({ req, tokenType = TokenEnum.Access }: { req: Request; tokenType?: TokenEnum }) => {
-  const { authorization } = req.headers;
-  const { user, payload } = await tokenSecurityService.decodeToken({ authorization, tokenType });
-  req.user = user;
-  req.payload = payload;
+  try {
+    const { authorization } = req.headers;
+    const { user, payload } = await tokenSecurityService.decodeToken({ authorization, tokenType });
+    req.user = user;
+    req.payload = payload;
+  } catch (error) {
+    throw new UnauthorizedException();
+  }
 };
 
 export const authentication = (tokenType = TokenEnum.Access) => {
   return async (req: Request, res: Response, next: NextFunction) => {
-    const { authorization } = req.headers;
-
     await bearerAuth({ req, tokenType });
-
     next();
   };
 };

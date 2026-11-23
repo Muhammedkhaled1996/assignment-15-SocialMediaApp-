@@ -86,4 +86,8 @@ router.patch("/share/:postId", (0, authentication_middleware_1.authentication)()
     const data = await posts_services_1.postService.sharePost(req.user, req.params.postId);
     return { data };
 }));
+router.patch("/like/:postId", (0, authentication_middleware_1.authentication)(), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await posts_services_1.postService.likeUnlikePost(req.user, req.params.postId);
+    return { data };
+}));
 exports.default = router;

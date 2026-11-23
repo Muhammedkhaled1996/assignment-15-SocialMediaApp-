@@ -9,13 +9,19 @@ import { HUser } from "../../DB/module/user.model.js";
 import { updateDto } from "./dto/user.dto.js";
 import { cloudService, CloudService } from "./../../common/service/cloud.service";
 import { localService, LocalService } from "../../common/service/local.service.js";
+import { NotificationRepository } from "./../../common/repository/notification.repository";
+import { NotificationService, notificationService } from "./../../common/service/notification.service";
+import { string } from "zod";
+import { NotificationsTypesEnum } from "../../common/enum/notificationTypes.enum.js";
 
 export class UserService {
   private userRepository: UserRepository;
+  private notificationService: NotificationService;
   private readonly cloudService: CloudService;
   private readonly localService: LocalService;
   constructor() {
     this.userRepository = new UserRepository();
+    this.notificationService = notificationService;
     this.cloudService = cloudService;
     this.localService = localService;
   }
@@ -40,7 +46,27 @@ export class UserService {
     return user;
   }
 
-  // insert cover images
+  // create preSigned url to upload profile image
+  async preSignedUrl(
+    { ContentType, OriginalName }: { ContentType: string; OriginalName: string },
+    user: HUser,
+  ): Promise<string> {
+    const oldImageProfile = user.image;
+
+    if (oldImageProfile) {
+      await cloudService.deleteAsset(oldImageProfile);
+    }
+
+    const { key, url } = await cloudService.createPreSignedUploadAssetURL({
+      OriginalName,
+      ContentType,
+      folder: `User/${user._id.toString()}/profile`,
+      expiresIn: 30,
+    });
+
+    return url;
+  }
+
   async coverImages(files: IFile[] | undefined, user: HUser): Promise<HUser> {
     if (!files?.length) {
       throw new BadRequestException("No image was uploaded or path is missing");
@@ -81,13 +107,15 @@ export class UserService {
   }
 
   // follow user
-  async followUser(followerId: string, { id }: { id: string }) {
-    if (followerId === id) {
+  async followUser(follower: HUser, targetUserId: string, FCM?: string) {
+    const followerId = follower._id.toString();
+
+    if (followerId === targetUserId) {
       throw new BadRequestException("You cannot follow yourself");
     }
 
     const existingFollower = await this.userRepository.findById({ id: followerId });
-    const existingFollowing = await this.userRepository.findById({ id: id });
+    const existingFollowing = await this.userRepository.findById({ id: targetUserId });
 
     if (!existingFollower || !existingFollowing) {
       throw new NotFoundException("user not found");
@@ -120,6 +148,22 @@ export class UserService {
 
     await existingFollower.save();
     await existingFollowing.save();
+
+    if (FCM) {
+      await this.notificationService.addFCM({ userId: followerId, FCMToken: FCM });
+    }
+
+    // Push Notification
+    await this.notificationService.notifyUser({
+      recipientId: existingFollowing._id!,
+      senderId: existingFollower._id!,
+      targetId: existingFollower._id!,
+      type: NotificationsTypesEnum.FOLLOW,
+      title: existingFollowing.isPrivate ? "Follow Request" : "New Follower",
+      body: `${existingFollower.userName || existingFollower.firstName} ${
+        existingFollowing.isPrivate ? "requested to follow you" : "started following you"
+      }`,
+    });
 
     return;
   }
@@ -178,6 +222,7 @@ export class UserService {
   }
 
   // accept follow request
+  // accept follow request
   async acceptFollowRequest(userId: string, { id }: { id: string }) {
     if (userId === id) {
       throw new BadRequestException("Invalid operation");
@@ -207,6 +252,16 @@ export class UserService {
 
     await user.save();
     await requester.save();
+
+    // Push Notification
+    await this.notificationService.notifyUser({
+      recipientId: requester._id!,
+      senderId: user._id!,
+      targetId: user._id!,
+      type: NotificationsTypesEnum.FOLLOW, // أو FOLLOW_ACCEPTED لو ضفتها في الـ Enum
+      title: "Follow Request Accepted",
+      body: `${user.userName || user.firstName} accepted your follow request`,
+    });
 
     return user;
   }

@@ -59,6 +59,21 @@ class CacheService {
     async decrementBy({ key, count = 1 }) {
         return this.client.decrBy(key, count);
     }
+    key(userId) {
+        return `user:FCM:${userId}`;
+    }
+    async sAdd({ key, value }) {
+        return await this.client.sAdd(key, value);
+    }
+    async sRem({ key, value }) {
+        return await this.client.sRem(key, value);
+    }
+    async sMembers({ key }) {
+        return await this.client.sMembers(key);
+    }
+    async sCard({ key }) {
+        return await this.client.sCard(key);
+    }
 }
 exports.CacheService = CacheService;
 exports.cacheService = new CacheService();

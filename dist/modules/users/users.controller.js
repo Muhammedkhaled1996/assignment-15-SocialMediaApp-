@@ -54,6 +54,12 @@ router.patch("/", (0, authentication_middleware_js_1.authentication)(), (0, vali
     const data = await users_services_1.default.update(req.user, req.validate.body);
     return { data };
 }));
+router.patch("/presigned-url-profile-image", (0, authentication_middleware_js_1.authentication)(), (0, responce_middleware_js_1.responceFormatter)(async (req, res) => {
+    const url = await users_services_1.default.preSignedUrl(req.body, req.user);
+    return {
+        data: url,
+    };
+}));
 router.patch("/cover-images", (0, authentication_middleware_js_1.authentication)(), (0, multer_middleware_js_1.uploadMiddleware)({
     upload: (m) => m.array("images"),
     validation: local_multer_js_1.fileValidation.image,
@@ -75,7 +81,7 @@ router.patch("/profile-image", (0, authentication_middleware_js_1.authentication
     };
 }));
 router.post("/follow/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.followUser), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    await users_services_1.default.followUser(req.user._id.toString(), req.validate.params);
+    await users_services_1.default.followUser(req.user, req.validate.params.id, req.validate.body?.FCM);
 }));
 router.post("/unfollow/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.followUser), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
     await users_services_1.default.unFollowUser(req.user._id.toString(), req.validate.params);

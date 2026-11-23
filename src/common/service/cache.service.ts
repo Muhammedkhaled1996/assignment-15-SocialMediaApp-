@@ -44,7 +44,7 @@ export class CacheService {
     return await this.set({ key, value, ttl });
   }
 
-  async del({ key }: { key: string[] }) {
+  async del({ key }: { key: string[] | string }) {
     return await this.client.del(key);
   }
 
@@ -66,6 +66,26 @@ export class CacheService {
 
   async decrementBy({ key, count = 1 }: { key: string; count?: number }) {
     return this.client.decrBy(key, count);
+  }
+
+  key(userId: string) {
+    return `user:FCM:${userId}`;
+  }
+
+  async sAdd({ key, value }: { key: string; value: string }) {
+    return await this.client.sAdd(key, value);
+  }
+
+  async sRem({ key, value }: { key: string; value: string }) {
+    return await this.client.sRem(key, value);
+  }
+
+  async sMembers({ key }: { key: string }) {
+    return await this.client.sMembers(key);
+  }
+
+  async sCard({ key }: { key: string }) {
+    return await this.client.sCard(key);
   }
 }
 

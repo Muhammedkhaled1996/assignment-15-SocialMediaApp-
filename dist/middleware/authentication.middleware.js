@@ -5,15 +5,19 @@ const TokenEnum_js_1 = require("../common/enum/TokenEnum.js");
 const domain_exception_js_1 = require("../common/exception/domain.exception.js");
 const token_service_js_1 = require("../common/service/token.service.js");
 const bearerAuth = async ({ req, tokenType = TokenEnum_js_1.TokenEnum.Access }) => {
-    const { authorization } = req.headers;
-    const { user, payload } = await token_service_js_1.tokenSecurityService.decodeToken({ authorization, tokenType });
-    req.user = user;
-    req.payload = payload;
+    try {
+        const { authorization } = req.headers;
+        const { user, payload } = await token_service_js_1.tokenSecurityService.decodeToken({ authorization, tokenType });
+        req.user = user;
+        req.payload = payload;
+    }
+    catch (error) {
+        throw new domain_exception_js_1.UnauthorizedException();
+    }
 };
 exports.bearerAuth = bearerAuth;
 const authentication = (tokenType = TokenEnum_js_1.TokenEnum.Access) => {
     return async (req, res, next) => {
-        const { authorization } = req.headers;
         await (0, exports.bearerAuth)({ req, tokenType });
         next();
     };

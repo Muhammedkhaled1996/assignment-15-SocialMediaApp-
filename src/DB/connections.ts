@@ -5,6 +5,7 @@ import { UserModel } from "./module/user.model.js";
 import { cacheService } from "../common/service/cache.service.js";
 import { PostModel } from "./module/post.model.js";
 import { CommentModel } from "./module/comment.model.js";
+import { NotificationModel } from "./module/notification.model.js";
 
 export const bootstrapDB = async (app: Application, port: number) => {
   try {
@@ -13,6 +14,7 @@ export const bootstrapDB = async (app: Application, port: number) => {
     await UserModel.syncIndexes();
     await PostModel.syncIndexes();
     await CommentModel.syncIndexes();
+    await NotificationModel.syncIndexes();
     await cacheService.connect();
     app.listen(port, () => {
       console.log(`server starting in port ${port} 👌`);

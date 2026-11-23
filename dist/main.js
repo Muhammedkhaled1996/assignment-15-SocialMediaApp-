@@ -18,6 +18,8 @@ const comment_1 = require("./modules/comment");
 const service_1 = require("./common/service");
 const node_util_1 = require("node:util");
 const node_stream_1 = require("node:stream");
+const exception_1 = require("./common/exception");
+const notification_1 = require("./modules/notification");
 const s3ResponsePipe = (0, node_util_1.promisify)(node_stream_1.pipeline);
 const app = (0, express_1.default)();
 var corsOptions = {
@@ -37,6 +39,23 @@ app.use("/assets", express_1.default.static("./assets"));
 app.all("/", async (req, res, next) => {
     res.status(200).json({ message: "Done" });
     return;
+});
+app.get("/uploads/preSigned/*path", async (req, res, next) => {
+    try {
+        const pathSegments = Array.isArray(req.params.path) ? req.params.path : String(req.params.path).split("/");
+        const Key = pathSegments.join("/");
+        const { download = "false", filename = pathSegments.at(-1) || "file" } = req.query;
+        const url = await service_1.cloudService.createPreSignedFetchAssetLink({
+            Key,
+            download,
+            filename,
+        });
+        return res.status(200).json({ message: "Done", url });
+    }
+    catch (error) {
+        console.error({ error });
+        return next(new exception_1.ConflictException(error?.message || "Something went wrong"));
+    }
 });
 app.get("/uploads/*path", async (req, res, next) => {
     try {
@@ -60,4 +79,5 @@ app.use("/auth", modules_1.authenticationController);
 app.use("/user", modules_1.usersController);
 app.use("/post", modules_1.postsController);
 app.use("/comment", comment_1.commentsController);
+app.use("/notification", notification_1.notificationController);
 app.use(middleware_1.globalErrorHandling);

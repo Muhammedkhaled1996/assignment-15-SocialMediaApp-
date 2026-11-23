@@ -7,12 +7,16 @@ const user_repository_js_1 = require("../../common/repository/user.repository.js
 const encryption_security_js_1 = require("../../common/security/encryption.security.js");
 const cloud_service_1 = require("./../../common/service/cloud.service");
 const local_service_js_1 = require("../../common/service/local.service.js");
+const notification_service_1 = require("./../../common/service/notification.service");
+const notificationTypes_enum_js_1 = require("../../common/enum/notificationTypes.enum.js");
 class UserService {
     userRepository;
+    notificationService;
     cloudService;
     localService;
     constructor() {
         this.userRepository = new user_repository_js_1.UserRepository();
+        this.notificationService = notification_service_1.notificationService;
         this.cloudService = cloud_service_1.cloudService;
         this.localService = local_service_js_1.localService;
     }
@@ -29,6 +33,19 @@ class UserService {
         user.image = await cloud_service_1.cloudService.uploadAsset({ file, folder: `User/${user._id.toString()}/profile` });
         await user.save();
         return user;
+    }
+    async preSignedUrl({ ContentType, OriginalName }, user) {
+        const oldImageProfile = user.image;
+        if (oldImageProfile) {
+            await cloud_service_1.cloudService.deleteAsset(oldImageProfile);
+        }
+        const { key, url } = await cloud_service_1.cloudService.createPreSignedUploadAssetURL({
+            OriginalName,
+            ContentType,
+            folder: `User/${user._id.toString()}/profile`,
+            expiresIn: 30,
+        });
+        return url;
     }
     async coverImages(files, user) {
         if (!files?.length) {
@@ -61,12 +78,13 @@ class UserService {
         }
         return existingUser;
     }
-    async followUser(followerId, { id }) {
-        if (followerId === id) {
+    async followUser(follower, targetUserId, FCM) {
+        const followerId = follower._id.toString();
+        if (followerId === targetUserId) {
             throw new domain_exception_js_1.BadRequestException("You cannot follow yourself");
         }
         const existingFollower = await this.userRepository.findById({ id: followerId });
-        const existingFollowing = await this.userRepository.findById({ id: id });
+        const existingFollowing = await this.userRepository.findById({ id: targetUserId });
         if (!existingFollower || !existingFollowing) {
             throw new domain_exception_js_1.NotFoundException("user not found");
         }
@@ -89,6 +107,17 @@ class UserService {
         });
         await existingFollower.save();
         await existingFollowing.save();
+        if (FCM) {
+            await this.notificationService.addFCM({ userId: followerId, FCMToken: FCM });
+        }
+        await this.notificationService.notifyUser({
+            recipientId: existingFollowing._id,
+            senderId: existingFollower._id,
+            targetId: existingFollower._id,
+            type: notificationTypes_enum_js_1.NotificationsTypesEnum.FOLLOW,
+            title: existingFollowing.isPrivate ? "Follow Request" : "New Follower",
+            body: `${existingFollower.userName || existingFollower.firstName} ${existingFollowing.isPrivate ? "requested to follow you" : "started following you"}`,
+        });
         return;
     }
     async unFollowUser(followerId, { id }) {
@@ -143,6 +172,14 @@ class UserService {
         requester.followings = requester.followings?.map((f) => f.id.toString() === user._id.toString() ? { ...f, status: followStatus_enum_js_1.FollowStatus.ACCEPTED } : f);
         await user.save();
         await requester.save();
+        await this.notificationService.notifyUser({
+            recipientId: requester._id,
+            senderId: user._id,
+            targetId: user._id,
+            type: notificationTypes_enum_js_1.NotificationsTypesEnum.FOLLOW,
+            title: "Follow Request Accepted",
+            body: `${user.userName || user.firstName} accepted your follow request`,
+        });
         return user;
     }
     async rejectFollowRequest(userId, { id }) {

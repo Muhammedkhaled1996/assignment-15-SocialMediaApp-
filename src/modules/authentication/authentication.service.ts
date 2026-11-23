@@ -10,6 +10,8 @@ import {
   cacheService,
   CacheService,
   ICustomJwtPayload,
+  notificationService,
+  NotificationService,
   tokenSecurityService,
   TokenSecurityService,
 } from "../../common/service";
@@ -25,11 +27,13 @@ import { HUser } from "../../DB/module";
 export class AuthenticationService {
   private userRepository: UserRepository;
   private cacheService: CacheService;
+  private notificationService: NotificationService;
   private client: OAuth2Client;
   private token: TokenSecurityService;
   constructor() {
     this.userRepository = new UserRepository();
     this.cacheService = cacheService;
+    this.notificationService = notificationService;
     this.client = new OAuth2Client();
     this.token = tokenSecurityService;
   }
@@ -115,7 +119,7 @@ export class AuthenticationService {
         password,
         userName,
         phone,
-        provider
+        provider,
       },
     });
 
@@ -175,16 +179,13 @@ export class AuthenticationService {
 
   // login function
   async login(inputs: LoginDto["body"], issuer: string): Promise<{ access_token: string; refresh_token: string }> {
-    const { email, password } = inputs;
-
-    // await checkLoginBlocked({ email, subject: "LOGIN", maxTrails: 3 });
+    const { email, password, FCM } = inputs;
 
     const user = (await this.userRepository.findOne({
       filter: { email, provider: providerEnum.SYSTEM, confirmEmail: { $exists: true } },
     })) as IUser;
 
     if (!user) {
-      // await recordFailedAttempt({ email, subject: "LOGIN", maxTrails: 3, blockInSeconds: 300, windowInSeconds: 60 });
       throw new NotFoundException("Invalid credentials");
     }
 
@@ -196,16 +197,34 @@ export class AuthenticationService {
     });
 
     if (!match) {
-      // await recordFailedAttempt({ email, subject: "LOGIN" });
       throw new NotFoundException("Invalid credentials");
     }
-
-    await this.cacheService.del({ key: [UserLoginTrailsKey({ email, subject: "LOGIN" })] });
 
     const { access_token, refresh_token } = await this.token.createLoginCredentials(
       user as IUser & { _id: string },
       issuer,
     );
+
+    const userId = user._id!.toString();
+
+    // 1. نجيب التوكنز القديمة المسجلة للمستخدم (عشان ننبه أجهزته التانية لو فيه دخول جديد)
+    const oldTokens = await this.notificationService.getFCMs({ userId });
+
+    if (oldTokens && oldTokens.length > 0) {
+      await this.notificationService.sendNotifications({
+        tokens: oldTokens,
+        notification: {
+          title: "New Login Session",
+          body: "A new login to your account was detected.",
+        },
+      });
+    }
+
+    // 2. نضيف توكن الجهاز الحالي في Redis عشان يستقبل الإشعارات الجاية
+    if (FCM) {
+      await this.notificationService.addFCM({ userId, FCMToken: FCM });
+    }
+
     return { access_token, refresh_token };
   }
 
@@ -262,13 +281,15 @@ export class AuthenticationService {
   }
 
   // logout function
-  async logout(payload: ICustomJwtPayload, user: HUser, inputs: { action: number }): Promise<void> {
-    const { action } = inputs;
+  async logout(payload: ICustomJwtPayload, user: HUser, inputs: { action: number; FCM?: string }): Promise<void> {
+    const { action, FCM } = inputs;
+    const userId = user._id.toString();
 
     switch (action) {
       case LogoutEnum.ALL:
         user.changeCredentialsTime = new Date();
         await user.save();
+
         const keysCount = await this.cacheService.keys({
           prefix: this.token.userBaseRevokeTokenKey({ userId: payload.sub! }),
         });
@@ -277,10 +298,19 @@ export class AuthenticationService {
           await this.cacheService.del({ key: keysCount });
         }
 
+        // مسح كل توكنز الـ FCM الخاصة بالمستخدم من Redis لأنه خرج من كل الأجهزة
+        await this.notificationService.removeFCMUser({ userId });
+
         break;
 
       default:
         await this.token.createRevokeToken({ payload });
+
+        // مسح توكن الجهاز الحالي فقط لو مبعوت في الريكويست
+        if (FCM) {
+          await this.notificationService.removeFCM({ userId, FCMToken: FCM });
+        }
+
         break;
     }
 
