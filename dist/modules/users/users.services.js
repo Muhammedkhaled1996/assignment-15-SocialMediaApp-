@@ -78,8 +78,8 @@ class UserService {
         }
         return existingUser;
     }
-    async followUser(follower, targetUserId, FCM) {
-        const followerId = follower._id.toString();
+    async followUser(user, targetUserId, FCM) {
+        const followerId = user._id.toString();
         if (followerId === targetUserId) {
             throw new domain_exception_js_1.BadRequestException("You cannot follow yourself");
         }
@@ -160,7 +160,7 @@ class UserService {
             throw new domain_exception_js_1.BadRequestException("Invalid operation");
         }
         const user = await this.userRepository.findById({ id: userId });
-        const requester = await this.userRepository.findById({ id: id });
+        const requester = await this.userRepository.findById({ id });
         if (!user || !requester) {
             throw new domain_exception_js_1.NotFoundException("user not found");
         }

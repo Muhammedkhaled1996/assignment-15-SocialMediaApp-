@@ -9,9 +9,7 @@ import { HUser } from "../../DB/module/user.model.js";
 import { updateDto } from "./dto/user.dto.js";
 import { cloudService, CloudService } from "./../../common/service/cloud.service";
 import { localService, LocalService } from "../../common/service/local.service.js";
-import { NotificationRepository } from "./../../common/repository/notification.repository";
 import { NotificationService, notificationService } from "./../../common/service/notification.service";
-import { string } from "zod";
 import { NotificationsTypesEnum } from "../../common/enum/notificationTypes.enum.js";
 
 export class UserService {
@@ -107,8 +105,8 @@ export class UserService {
   }
 
   // follow user
-  async followUser(follower: HUser, targetUserId: string, FCM?: string) {
-    const followerId = follower._id.toString();
+  async followUser(user: HUser, targetUserId: string, FCM?: string) {
+    const followerId = user._id.toString();
 
     if (followerId === targetUserId) {
       throw new BadRequestException("You cannot follow yourself");
@@ -222,14 +220,13 @@ export class UserService {
   }
 
   // accept follow request
-  // accept follow request
   async acceptFollowRequest(userId: string, { id }: { id: string }) {
     if (userId === id) {
       throw new BadRequestException("Invalid operation");
     }
 
     const user = await this.userRepository.findById({ id: userId });
-    const requester = await this.userRepository.findById({ id: id });
+    const requester = await this.userRepository.findById({ id });
 
     if (!user || !requester) {
       throw new NotFoundException("user not found");
@@ -246,6 +243,7 @@ export class UserService {
     user.followers = user.followers?.map((f) =>
       f.id.toString() === requester._id!.toString() ? { ...f, status: FollowStatus.ACCEPTED } : f,
     );
+
     requester.followings = requester.followings?.map((f) =>
       f.id.toString() === user._id!.toString() ? { ...f, status: FollowStatus.ACCEPTED } : f,
     );
@@ -303,10 +301,9 @@ export class UserService {
     if (!existingUser) {
       throw new NotFoundException("user not found");
     }
-
+    
     existingUser.isPrivate = !existingUser.isPrivate;
     await existingUser.save();
-
     return;
   }
 

@@ -90,7 +90,7 @@ router.get("/get-pending-follow-requests", (0, authentication_middleware_js_1.au
     const data = await users_services_1.default.getPendingFollowRequests(req.user._id.toString());
     return { data };
 }));
-router.post("/accept-follow-request/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.followUser), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
+router.post("/accept-follow-request/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.acceptFriendRequest), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
     await users_services_1.default.acceptFollowRequest(req.user._id.toString(), req.validate.params);
 }));
 router.post("/reject-follow-request/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.followUser), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {

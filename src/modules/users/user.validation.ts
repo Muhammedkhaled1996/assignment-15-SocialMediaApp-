@@ -111,6 +111,14 @@ export const followUser = (lang: LanguageEnum) => {
   });
 };
 
+export const acceptFriendRequest = (lang: LanguageEnum) => {
+  return z.object({
+    params: z.strictObject({
+      id: generalValidationFields.id(lang),
+    }),
+  });
+};
+
 export const search = (lang: LanguageEnum) => {
   return z.object({
     query: z.strictObject({

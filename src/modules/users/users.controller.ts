@@ -48,6 +48,7 @@ router.patch(
     };
   }),
 );
+
 // upload cover images
 router.patch(
   "/cover-images",
@@ -117,7 +118,7 @@ router.get(
 router.post(
   "/accept-follow-request/:id",
   authentication(),
-  validation(validator.followUser),
+  validation(validator.acceptFriendRequest),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     await UserService.acceptFollowRequest(req.user._id!.toString(), req.validate.params);
   }),

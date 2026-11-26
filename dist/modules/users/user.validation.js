@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.search = exports.followUser = exports.update = exports.resetPassword = exports.resendOtp = exports.confirmEmail = exports.logoutSchema = exports.signup = exports.login = exports.loginSchema = void 0;
+exports.search = exports.acceptFriendRequest = exports.followUser = exports.update = exports.resetPassword = exports.resendOtp = exports.confirmEmail = exports.logoutSchema = exports.signup = exports.login = exports.loginSchema = void 0;
 const zod_1 = require("zod");
 const enum_1 = require("../../common/enum");
 const utils_1 = require("../../common/utils");
@@ -105,6 +105,14 @@ const followUser = (lang) => {
     });
 };
 exports.followUser = followUser;
+const acceptFriendRequest = (lang) => {
+    return zod_1.z.object({
+        params: zod_1.z.strictObject({
+            id: utils_1.generalValidationFields.id(lang),
+        }),
+    });
+};
+exports.acceptFriendRequest = acceptFriendRequest;
 const search = (lang) => {
     return zod_1.z.object({
         query: zod_1.z.strictObject({
