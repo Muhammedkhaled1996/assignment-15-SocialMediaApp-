@@ -9,4 +9,5 @@ var NotificationsTypesEnum;
     NotificationsTypesEnum[NotificationsTypesEnum["MESSAGE"] = 3] = "MESSAGE";
     NotificationsTypesEnum[NotificationsTypesEnum["NEW_POST"] = 4] = "NEW_POST";
     NotificationsTypesEnum[NotificationsTypesEnum["SHARE"] = 5] = "SHARE";
+    NotificationsTypesEnum[NotificationsTypesEnum["MENTION"] = 6] = "MENTION";
 })(NotificationsTypesEnum || (exports.NotificationsTypesEnum = NotificationsTypesEnum = {}));

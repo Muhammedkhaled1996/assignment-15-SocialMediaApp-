@@ -61,21 +61,28 @@ export class CommentService {
   }
 
   // create comment
-  async create({ postId, content, mentions }: createCommentDto['body'], user: HUser, files: IFile[]): Promise<IComment> {
-
-
-    const post = await this.postRepository.findOne({ filter: { _id: postId, ...this.getPrivacy(user) } })
+  async create(
+    { postId, content, mentions }: createCommentDto['body'],
+    user: HUser,
+    files: IFile[],
+  ): Promise<IComment> {
+    const post = await this.postRepository.findOne({
+      filter: { _id: postId, ...this.getPrivacy(user) },
+    });
 
     if (!post) {
-      throw new NotFoundException("fail to find post")
+      throw new NotFoundException("fail to find post");
     }
 
-    const assetId = randomUUID()
+    const assetId = randomUUID();
+    let attachments: string[] = [];
 
-    let attachments: string[] = []
-
-    if (mentions?.length && (await this.userRepository.find({ filter: { _id: { $in: mentions } } })).length != mentions.length) {
-      throw new NotFoundException("Some of mentions accounts not exists")
+    const uniqueMentions = mentions?.length ? [...new Set(mentions.map((id) => id.toString()))] : [];
+    if (
+      uniqueMentions.length &&
+      (await this.userRepository.find({ filter: { _id: { $in: uniqueMentions } } })).length !== uniqueMentions.length
+    ) {
+      throw new NotFoundException("Some of mentions accounts not exists");
     }
 
     if (files?.length) {
@@ -91,40 +98,50 @@ export class CommentService {
         assetId,
         content,
         attachments,
-        mentions,
+        mentions: uniqueMentions as any,
         createdBy: user._id,
-      }
-    })
+      },
+    });
 
-    // 1. استخراج IDs المتابعين المقبولين
-    const acceptedFollowersIds = (user.followers || [])
-      .filter(
-        (follower) =>
-          follower.status === FollowStatus.ACCEPTED &&
-          follower.id.toString() !== user._id!.toString()
-      )
-      .map((follower) => follower.id);
+    const senderName = user.userName || user.firstName;
+    const commentPreview = content ? `: "${content.slice(0, 30)}..."` : "";
+    const senderId = new mongoose.Types.ObjectId(user._id!.toString());
+    const targetId = new mongoose.Types.ObjectId(comment._id.toString());
 
-    // 2. إرسال الإشعارات لكل المتابعين في نفس الوقت
-    if (acceptedFollowersIds.length > 0) {
-      const senderName = user.userName || user.firstName;
-      const postPreview = content ? `: "${content.slice(0, 30)}..."` : "";
+    // 1. إرسال إشعار لصاحب البوست (إذا لم يكن هو نفس كاتب الكومنت)
+    const postOwnerId = post.createdBy.toString();
+    if (postOwnerId !== user._id!.toString()) {
+      await this.notificationService.notifyUser({
+        recipientId: new mongoose.Types.ObjectId(postOwnerId),
+        senderId,
+        targetId,
+        type: NotificationsTypesEnum.COMMENT,
+        title: "New Comment",
+        body: `${senderName} commented on your post${commentPreview}`,
+      });
+    }
 
+    // 2. (اختياري) إرسال إشعار للأشخاص المذكورين في Mentions (مع استبعاد كاتب الكومنت وصاحب البوست حتى لا يتكرر الإشعار)
+    const mentionRecipients = uniqueMentions.filter(
+      (id) => id !== user._id!.toString() && id !== postOwnerId,
+    );
+
+    if (mentionRecipients.length > 0) {
       await Promise.all(
-        acceptedFollowersIds.map((followerId) =>
+        mentionRecipients.map((recipientId) =>
           this.notificationService.notifyUser({
-            recipientId: new mongoose.Types.ObjectId(followerId.toString()),
-            senderId: new mongoose.Types.ObjectId(user._id!.toString()),
-            targetId: new mongoose.Types.ObjectId(post._id.toString()),
-            type: NotificationsTypesEnum.NEW_POST, // تأكد من إضافة النوع ده في الـ Enum عندك
-            title: "New Post",
-            body: `${senderName} published a new post${postPreview}`,
-          })
-        )
+            recipientId: new mongoose.Types.ObjectId(recipientId),
+            senderId,
+            targetId,
+            type: NotificationsTypesEnum.MENTION, // أو NEW_COMMENT
+            title: "New Mention",
+            body: `${senderName} mentioned you in a comment${commentPreview}`,
+          }),
+        ),
       );
     }
 
-    return comment
+    return comment;
   }
 
   // reply comment
@@ -477,9 +494,7 @@ export class CommentService {
       ...childReplies.map((reply) => reply._id),
     ];
 
-    // =========================================================================
     // Auto-Delete: حذف جميع الإشعارات المرتبطة بالكومنت وردوده تلقائياً
-    // =========================================================================
     await notificationServiceController.deleteByTargetIds(targetIdsToDelete);
 
     if (force) {

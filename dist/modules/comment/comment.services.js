@@ -84,13 +84,17 @@ class CommentService {
         return comments;
     }
     async create({ postId, content, mentions }, user, files) {
-        const post = await this.postRepository.findOne({ filter: { _id: postId, ...this.getPrivacy(user) } });
+        const post = await this.postRepository.findOne({
+            filter: { _id: postId, ...this.getPrivacy(user) },
+        });
         if (!post) {
             throw new domain_exception_js_1.NotFoundException("fail to find post");
         }
         const assetId = (0, node_crypto_1.randomUUID)();
         let attachments = [];
-        if (mentions?.length && (await this.userRepository.find({ filter: { _id: { $in: mentions } } })).length != mentions.length) {
+        const uniqueMentions = mentions?.length ? [...new Set(mentions.map((id) => id.toString()))] : [];
+        if (uniqueMentions.length &&
+            (await this.userRepository.find({ filter: { _id: { $in: uniqueMentions } } })).length !== uniqueMentions.length) {
             throw new domain_exception_js_1.NotFoundException("Some of mentions accounts not exists");
         }
         if (files?.length) {
@@ -105,24 +109,34 @@ class CommentService {
                 assetId,
                 content,
                 attachments,
-                mentions,
+                mentions: uniqueMentions,
                 createdBy: user._id,
-            }
+            },
         });
-        const acceptedFollowersIds = (user.followers || [])
-            .filter((follower) => follower.status === followStatus_enum_js_1.FollowStatus.ACCEPTED &&
-            follower.id.toString() !== user._id.toString())
-            .map((follower) => follower.id);
-        if (acceptedFollowersIds.length > 0) {
-            const senderName = user.userName || user.firstName;
-            const postPreview = content ? `: "${content.slice(0, 30)}..."` : "";
-            await Promise.all(acceptedFollowersIds.map((followerId) => this.notificationService.notifyUser({
-                recipientId: new mongoose_1.default.Types.ObjectId(followerId.toString()),
-                senderId: new mongoose_1.default.Types.ObjectId(user._id.toString()),
-                targetId: new mongoose_1.default.Types.ObjectId(post._id.toString()),
-                type: notificationTypes_enum_js_1.NotificationsTypesEnum.NEW_POST,
-                title: "New Post",
-                body: `${senderName} published a new post${postPreview}`,
+        const senderName = user.userName || user.firstName;
+        const commentPreview = content ? `: "${content.slice(0, 30)}..."` : "";
+        const senderId = new mongoose_1.default.Types.ObjectId(user._id.toString());
+        const targetId = new mongoose_1.default.Types.ObjectId(comment._id.toString());
+        const postOwnerId = post.createdBy.toString();
+        if (postOwnerId !== user._id.toString()) {
+            await this.notificationService.notifyUser({
+                recipientId: new mongoose_1.default.Types.ObjectId(postOwnerId),
+                senderId,
+                targetId,
+                type: notificationTypes_enum_js_1.NotificationsTypesEnum.COMMENT,
+                title: "New Comment",
+                body: `${senderName} commented on your post${commentPreview}`,
+            });
+        }
+        const mentionRecipients = uniqueMentions.filter((id) => id !== user._id.toString() && id !== postOwnerId);
+        if (mentionRecipients.length > 0) {
+            await Promise.all(mentionRecipients.map((recipientId) => this.notificationService.notifyUser({
+                recipientId: new mongoose_1.default.Types.ObjectId(recipientId),
+                senderId,
+                targetId,
+                type: notificationTypes_enum_js_1.NotificationsTypesEnum.MENTION,
+                title: "New Mention",
+                body: `${senderName} mentioned you in a comment${commentPreview}`,
             })));
         }
         return comment;

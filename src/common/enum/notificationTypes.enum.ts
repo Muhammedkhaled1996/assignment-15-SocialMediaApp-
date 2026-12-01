@@ -4,5 +4,6 @@ export enum NotificationsTypesEnum {
   FOLLOW,
   MESSAGE,
   NEW_POST,
-  SHARE
+  SHARE,
+  MENTION
 }
