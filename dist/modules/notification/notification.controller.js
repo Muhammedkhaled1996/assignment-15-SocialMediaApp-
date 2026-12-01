@@ -35,17 +35,34 @@ var __importStar = (this && this.__importStar) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const middleware_1 = require("../../middleware");
-const notification_services_1 = require("./notification.services");
+const validators = __importStar(require("./notification.validation"));
 const validator = __importStar(require("./notification.validation"));
+const notification_services_1 = require("./notification.services");
 const router = (0, express_1.Router)({ caseSensitive: true, strict: true });
-router.get("/", (0, middleware_1.authentication)(), (0, middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await notification_services_1.notificationService.listNotifications(req.user);
+router.get("/", (0, middleware_1.authentication)(), (0, middleware_1.validation)(validators.listNotifications), (0, middleware_1.responceFormatter)(async (req, res, next) => {
+    const query = req.validate?.query ?? req.query;
+    const page = query.page ? Number(query.page) : 1;
+    const limit = query.limit ? Number(query.limit) : 20;
+    const is_read = query.is_read === "false" || query.is_read === false
+        ? false
+        : query.is_read === "true" || query.is_read === true
+            ? true
+            : undefined;
+    const data = await notification_services_1.notificationServiceController.listNotifications(req.user, {
+        page,
+        limit,
+        ...(is_read !== undefined ? { is_read } : {}),
+    });
     return { data };
 }));
 router.patch("/:notificationId/read", (0, middleware_1.authentication)(), (0, middleware_1.validation)(validator.markAsRead), (0, middleware_1.responceFormatter)(async (req, res, next) => {
-    await notification_services_1.notificationService.markAsRead(req.user, req.validate.params.notificationId);
+    await notification_services_1.notificationServiceController.markAsRead(req.user, req.validate.params.notificationId);
 }));
 router.patch("/read-all", (0, middleware_1.authentication)(), (0, middleware_1.responceFormatter)(async (req, res, next) => {
-    await notification_services_1.notificationService.markAllAsRead(req.user);
+    await notification_services_1.notificationServiceController.markAllAsRead(req.user);
+}));
+router.delete("/:notificationId", (0, middleware_1.authentication)(), (0, middleware_1.validation)(validators.deleteNotification), (0, middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await notification_services_1.notificationServiceController.deleteNotification(req.user, req.validate.params.notificationId);
+    return { data };
 }));
 exports.default = router;

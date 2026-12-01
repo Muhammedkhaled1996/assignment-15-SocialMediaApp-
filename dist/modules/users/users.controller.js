@@ -80,6 +80,9 @@ router.patch("/profile-image", (0, authentication_middleware_js_1.authentication
         data: account,
     };
 }));
+router.post("/toggle-private", (0, authentication_middleware_js_1.authentication)(), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
+    await users_services_1.default.togglePrivate(req.user._id.toString());
+}));
 router.post("/follow/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.followUser), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
     await users_services_1.default.followUser(req.user, req.validate.params.id, req.validate.body?.FCM);
 }));
@@ -93,11 +96,8 @@ router.get("/get-pending-follow-requests", (0, authentication_middleware_js_1.au
 router.post("/accept-follow-request/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.acceptFriendRequest), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
     await users_services_1.default.acceptFollowRequest(req.user._id.toString(), req.validate.params);
 }));
-router.post("/reject-follow-request/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.followUser), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
+router.post("/reject-follow-request/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.acceptFriendRequest), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
     await users_services_1.default.rejectFollowRequest(req.user._id.toString(), req.validate.params);
-}));
-router.post("/toggle-private", (0, authentication_middleware_js_1.authentication)(), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    await users_services_1.default.togglePrivate(req.user._id.toString());
 }));
 router.get("/search", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.search), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
     const data = await users_services_1.default.searchUser(req.validate.query, req.user._id.toString());

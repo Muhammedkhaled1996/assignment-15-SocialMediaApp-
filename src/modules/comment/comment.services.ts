@@ -1,242 +1,525 @@
-import { unlink } from "node:fs/promises";
-import { ForbiddenException, NotFoundException } from "../../common/exception/domain.exception.js";
-import { IPost } from "../../common/interface/post.interface.js";
+import { BadRequestException, NotFoundException } from "../../common/exception/domain.exception.js";
 import { PostRepository } from "../../common/repository/post.repository.js";
 import { UserRepository } from "../../common/repository/user.repository.js";
 import { IPagination } from "../../common/interface/pagination.interface.js";
-import { IResponseDelete, IResponseUpdate } from "../../common/interface/responce.interface.js";
+import { IFile } from "../../common/types/file.type.js";
+import { cloudService } from "../../common/service/cloud.service.js";
+import mongoose, { Types } from "mongoose";
+import { NotificationsTypesEnum } from "../../common/enum/notificationTypes.enum.js";
+import { FollowStatus } from "../../common/enum/followStatus.enum.js";
+import { notificationService, NotificationService } from "../../common/service/notification.service.js";
+import { HUser } from "../../DB/module/user.model.js";
+import { randomUUID } from "node:crypto";
+import { PrivacyEnum } from "../../common/enum/reaction.enum.js";
+import { createCommentDto, listCommentDto, reactCommentDto, replyCommentDto, updateCommentDto } from "./dto/comment.dto.js";
 import { CommentRepository } from "../../common/repository/comment.repository.js";
 import { IComment } from "../../common/interface/comment.interface.js";
-import { IUser } from "../../common/interface/user.interface.js";
-import { IFile } from "../../common/types/file.type.js";
-import { localService } from "../../common/service/local.service.js";
-import { cloudService } from "../../common/service/cloud.service.js";
-import { notificationService, NotificationService } from "../../common/service/notification.service.js";
-import mongoose from "mongoose";
-import { NotificationsTypesEnum } from "../../common/enum/notificationTypes.enum.js";
-import { NotificationRepository } from "../../common/repository/notification.repository.js";
 import { toObjectId } from "../../common/utils/toObjectId.js";
+import { notificationServiceController } from "../notification/notification.services.js";
 
 export class CommentService {
-  private userRepository: UserRepository;
-  private notificationRepository: NotificationRepository;
-  private postRepository: PostRepository;
-  private commentRepository: CommentRepository;
-  private notificationService: NotificationService;
+  private readonly userRepository: UserRepository;
+  private readonly notificationService: NotificationService;
+  private readonly postRepository: PostRepository;
+  private readonly commentRepository: CommentRepository;
   constructor() {
     this.userRepository = new UserRepository();
-    this.notificationRepository = new NotificationRepository();
+    this.notificationService = notificationService;
     this.postRepository = new PostRepository();
     this.commentRepository = new CommentRepository();
-    this.notificationService = notificationService;
   }
 
-  // get post comments
-  async getPostComments(postId: string): Promise<IPagination<IComment>> {
-    const comments = await this.commentRepository.paginate({
-      filter: { postId },
-      options: {
-        populate: [
-          {
-            path: "userId",
-            select: "_id firstName lastName userName image",
-          },
-        ],
-        lean: true,
-      },
-    });
-    if (!comments) {
-      throw new NotFoundException("No comments found for this post");
+  private getPrivacy(user: HUser) {
+    const acceptedFollowingIds = user.followings
+      ?.filter((following) => following.status === FollowStatus.ACCEPTED)
+      .map((following) => following.id) || [];
+
+    return {
+      $or: [
+        { privacy: PrivacyEnum.PUBLIC },
+        { privacy: PrivacyEnum.FRIENDS, createdBy: { $in: [user._id, ...acceptedFollowingIds] } },
+        { privacy: PrivacyEnum.ONLY_ME, createdBy: user._id }
+      ]
     }
+  }
+
+  // get comments
+  async list(user: HUser, { page, limit, search }: listCommentDto['query']): Promise<IPagination<IComment>> {
+    const comments = await this.commentRepository.paginate({
+      filter: {
+        ...this.getPrivacy(user)
+      },
+      page,
+      limit
+    })
+
+    if (!comments) {
+      throw new NotFoundException("no posts found")
+    }
+
     return comments;
   }
 
-  // get single comment
-  async getSingleComment(commentId: string): Promise<IComment> {
-    const comment = await this.commentRepository.findOne({
-      filter: { _id: commentId },
-      options: {
-        populate: [
-          {
-            path: "userId",
-            select: "_id firstName lastName userName image",
-          },
-        ],
-        lean: true,
-      },
-    });
-    if (!comment) {
-      throw new NotFoundException("No comments found for this post");
-    }
-    return comment;
-  }
-
   // create comment
-  async createComment(
-    { content }: { content: string },
-    postId: string,
-    files: IFile[] = [],
-    user: IUser,
-  ): Promise<IComment> {
-    // 1. نجيب البوست الأول عشان نتأكد إنه موجود ونعرف مين صاحبه
-    const post = await this.postRepository.findById({ id: postId });
+  async create({ postId, content, mentions }: createCommentDto['body'], user: HUser, files: IFile[]): Promise<IComment> {
+
+
+    const post = await this.postRepository.findOne({ filter: { _id: postId, ...this.getPrivacy(user) } })
+
     if (!post) {
-      throw new NotFoundException("Post not found");
+      throw new NotFoundException("fail to find post")
     }
 
-    // 2. رفع الصور (لو المستخدم بعت صور) والحصول على المسارات/Keys
-    const images = files.length
-      ? await localService.uploadAssets({
-          files,
-          folder: `Posts/${postId}/comments`,
-        })
-      : [];
+    const assetId = randomUUID()
 
-    // 3. حفظ الكومنت بالمسارات الجديدة
+    let attachments: string[] = []
+
+    if (mentions?.length && (await this.userRepository.find({ filter: { _id: { $in: mentions } } })).length != mentions.length) {
+      throw new NotFoundException("Some of mentions accounts not exists")
+    }
+
+    if (files?.length) {
+      attachments = await cloudService.uploadAssets({
+        files,
+        folder: `Post/${post.assetId}/Comments/${assetId}`,
+      });
+    }
+
     const comment = await this.commentRepository.createOne({
       data: {
-        userId: user._id,
         postId,
+        assetId,
         content,
-        images,
-      },
-    });
+        attachments,
+        mentions,
+        createdBy: user._id,
+      }
+    })
 
-    // 4. ربط الكومنت بالبوست
-    await this.postRepository.updateOne({
-      filter: { _id: postId },
-      data: {
-        $push: { comments: comment._id },
-      },
-    });
+    // 1. استخراج IDs المتابعين المقبولين
+    const acceptedFollowersIds = (user.followers || [])
+      .filter(
+        (follower) =>
+          follower.status === FollowStatus.ACCEPTED &&
+          follower.id.toString() !== user._id!.toString()
+      )
+      .map((follower) => follower.id);
 
-    // 5. إرسال الإشعار لصاحب البوست (بشرط ميكونش هو نفس الشخص اللي كتب الكومنت)
-    const postOwnerId = post.userId;
+    // 2. إرسال الإشعارات لكل المتابعين في نفس الوقت
+    if (acceptedFollowersIds.length > 0) {
+      const senderName = user.userName || user.firstName;
+      const postPreview = content ? `: "${content.slice(0, 30)}..."` : "";
 
-    if (postOwnerId && postOwnerId.toString() !== user._id!.toString()) {
-      await this.notificationService.notifyUser({
-        recipientId: new mongoose.Types.ObjectId(postOwnerId.toString()),
-        senderId: new mongoose.Types.ObjectId(user._id!.toString()),
-        targetId: new mongoose.Types.ObjectId(postId),
-        type: NotificationsTypesEnum.COMMENT,
-        title: "New Comment",
-        body: `${user.userName || user.firstName} commented on your post${content ? `: "${content.slice(0, 30)}..."` : ""}`,
-      });
+      await Promise.all(
+        acceptedFollowersIds.map((followerId) =>
+          this.notificationService.notifyUser({
+            recipientId: new mongoose.Types.ObjectId(followerId.toString()),
+            senderId: new mongoose.Types.ObjectId(user._id!.toString()),
+            targetId: new mongoose.Types.ObjectId(post._id.toString()),
+            type: NotificationsTypesEnum.NEW_POST, // تأكد من إضافة النوع ده في الـ Enum عندك
+            title: "New Post",
+            body: `${senderName} published a new post${postPreview}`,
+          })
+        )
+      );
     }
 
-    return comment;
+    return comment
   }
 
-  // update comment
-  async updateComment(
-    { content }: { content: string },
-    files: IFile[] = [],
-    user: IUser,
-    commentId: string,
-  ): Promise<IResponseUpdate> {
-    const existingComment = await this.commentRepository.findOne({
-      filter: { _id: commentId, userId: user._id!.toString() },
-    });
+  // reply comment
+  async reply({ postId, content, mentions, commentId }: replyCommentDto['body'], user: HUser, files: IFile[]): Promise<IComment> {
 
-    if (!existingComment) {
-      throw new NotFoundException("Comment not found");
+    const parentComment = await this.commentRepository.findOne({
+      filter: { _id: commentId },
+      options: { populate: { path: "postId", match: { ...this.getPrivacy(user) } } }
+    })
+
+    if (!parentComment?.postId) {
+      throw new NotFoundException("fail to find comment")
     }
 
-    let updatedImages = existingComment.images || [];
+    const assetId = randomUUID()
 
-    // لو اليوزر بعت صور جديدة
-    if (files?.length > 0) {
-      // 1. ارفع الصور الجديدة الأول (سواء cloudService أو localService)
-      updatedImages = await localService.uploadAssets({
+    let attachments: string[] = []
+
+    if (mentions?.length && (await this.userRepository.find({ filter: { _id: { $in: mentions } } })).length != mentions.length) {
+      throw new NotFoundException("Some of mentions accounts not exists")
+    }
+
+    if (files?.length) {
+      attachments = await cloudService.uploadAssets({
         files,
-        folder: `Posts/${existingComment.postId}/comments`,
+        folder: `Post/${postId.toString()}/Comments/${parentComment.assetId}`,
       });
+    }
 
-      // 2. بعد ما الرفع ينجح، امسح الصور القديمة بأمان
-      if (existingComment.images?.length) {
-        await localService.deleteAssets(existingComment.images).catch((err) => {
-          console.error("Failed to delete old images:", err);
+    const comment = await this.commentRepository.createOne({
+      data: {
+        postId,
+        assetId,
+        content,
+        attachments,
+        mentions,
+        commentId,
+        createdBy: user._id,
+      }
+    })
+
+    // 1. استخراج IDs المتابعين المقبولين
+    const acceptedFollowersIds = (user.followers || [])
+      .filter(
+        (follower) =>
+          follower.status === FollowStatus.ACCEPTED &&
+          follower.id.toString() !== user._id!.toString()
+      )
+      .map((follower) => follower.id);
+
+    // 2. إرسال الإشعارات لكل المتابعين في نفس الوقت
+    if (acceptedFollowersIds.length > 0) {
+      const senderName = user.userName || user.firstName;
+      const postPreview = content ? `: "${content.slice(0, 30)}..."` : "";
+
+      await Promise.all(
+        acceptedFollowersIds.map((followerId) =>
+          this.notificationService.notifyUser({
+            recipientId: new mongoose.Types.ObjectId(followerId.toString()),
+            senderId: new mongoose.Types.ObjectId(user._id!.toString()),
+            targetId: new mongoose.Types.ObjectId(postId.toString()),
+            type: NotificationsTypesEnum.NEW_POST, // تأكد من إضافة النوع ده في الـ Enum عندك
+            title: "New Post",
+            body: `${senderName} published a new post${postPreview}`,
+          })
+        )
+      );
+    }
+
+    return comment
+  }
+
+  // Update Comment & Update Reply Comment
+  async update(
+    { commentId, parentCommentId }: { commentId: string; parentCommentId?: string },
+    {
+      content,
+      mentions = [],
+      removeAttachments = [],
+      removeMentions = [],
+    }: updateCommentDto['body'],
+    user: HUser,
+    files: IFile[] = [],
+  ): Promise<IComment> {
+    // 1. التحقق من الـ Mentions الجديدة
+    const uniqueMentions = [...new Set(mentions)];
+    if (uniqueMentions.length) {
+      const foundUsers = await this.userRepository.find({
+        filter: { _id: { $in: uniqueMentions } },
+      });
+      if (foundUsers.length !== uniqueMentions.length) {
+        throw new NotFoundException("Some mentioned accounts do not exist");
+      }
+    }
+
+    // 2. البحث عن الكومنت أو الـ Reply والتأكد أن اليوزر هو صاحبه
+    const filter: any = { _id: commentId, createdBy: user._id };
+    if (parentCommentId) {
+      filter.commentId = parentCommentId;
+    }
+
+    const comment = await this.commentRepository.findOne({ filter });
+    if (!comment) {
+      throw new NotFoundException(parentCommentId ? "Invalid reply ID" : "Invalid comment ID");
+    }
+
+    // 3. التحقق من البوست والخصوصية باستخدام getPrivacy مباشرة
+    const post = await this.postRepository.findOne({
+      filter: { _id: comment.postId, ...this.getPrivacy(user) },
+    });
+    if (!post) {
+      throw new NotFoundException("Fail to find post");
+    }
+
+    // 4. حساب عدد المرفقات بعد الإضافة والحذف
+    const existingAttachments = comment.attachments ?? [];
+    const validRemoveAttachments = removeAttachments.filter((ele) =>
+      existingAttachments.includes(ele),
+    );
+
+    const attachmentsLength =
+      existingAttachments.length + files.length - validRemoveAttachments.length;
+
+    if (attachmentsLength > 10) {
+      throw new BadRequestException("Comment cannot hold more than 10 files");
+    }
+
+    const updatedContent = content ?? comment.content ?? "";
+    if (!updatedContent.trim().length && attachmentsLength < 1) {
+      throw new BadRequestException("Comment cannot be empty");
+    }
+
+    // 5. رفع الملفات الجديدة على Cloud
+    let newAttachments: string[] = [];
+    if (files.length) {
+      newAttachments = await cloudService.uploadAssets({
+        files,
+        folder: `Post/${post.assetId}/Comments/${comment.assetId}`,
+      });
+    }
+
+    // 6. تحديث الداتابيز باستخدام Update Pipeline
+    const uComment = await this.commentRepository.findOneAndUpdate({
+      filter: {
+        ...filter,
+        $expr: {
+          $lte: [
+            {
+              $size: {
+                $setUnion: [
+                  { $setDifference: [{ $ifNull: ["$attachments", []] }, removeAttachments] },
+                  newAttachments,
+                ],
+              },
+            },
+            10,
+          ],
+        },
+      },
+      data: [
+        {
+          $set: {
+            content: updatedContent,
+            mentions: {
+              $setUnion: [
+                {
+                  $setDifference: [
+                    { $ifNull: ["$mentions", []] },
+                    removeMentions.map((ele) => toObjectId(ele)),
+                  ],
+                },
+                uniqueMentions.map((ele) => toObjectId(ele)),
+              ],
+            },
+            attachments: {
+              $setUnion: [
+                {
+                  $setDifference: [{ $ifNull: ["$attachments", []] }, removeAttachments],
+                },
+                newAttachments,
+              ],
+            },
+          },
+        },
+      ],
+      options: { updatePipeline: true, new: true },
+    });
+
+    // 7. Rollback في حالة الفشل، أو حذف الملفات القديمة المزالة في حالة النجاح
+    if (!uComment) {
+      if (newAttachments.length) {
+        await cloudService.deleteAssets(newAttachments);
+      }
+      throw new NotFoundException("Failed to update comment");
+    }
+
+    if (validRemoveAttachments.length) {
+      await cloudService.deleteAssets(validRemoveAttachments);
+    }
+
+    return uComment.toJSON() as IComment;
+  }
+
+  // React Comment & React Reply Comment
+  async react(
+    user: HUser,
+    { commentId, parentCommentId }: { commentId: string; parentCommentId?: string },
+    { reaction }: reactCommentDto['body'],
+  ): Promise<IComment> {
+    const filter: any = { _id: commentId };
+    if (parentCommentId) {
+      filter.commentId = parentCommentId;
+    }
+
+    // جلب الكومنت وعمل populate للبوست مع تطبيق getPrivacy في خطوة واحدة (نفس أسلوبك في reply)
+    const existingComment = await this.commentRepository.findOne({
+      filter,
+      options: { populate: { path: "postId", match: { ...this.getPrivacy(user) } } },
+    });
+
+    if (!existingComment?.postId) {
+      throw new NotFoundException(parentCommentId ? "Reply not found" : "Comment not found");
+    }
+
+    const userId = new Types.ObjectId(user._id);
+
+    const comment = await this.commentRepository.findOneAndUpdate({
+      filter,
+      data: [
+        {
+          $set: {
+            reactions: {
+              $let: {
+                vars: {
+                  currentReactions: { $ifNull: ["$reactions", []] },
+                  userReactions: {
+                    $filter: {
+                      input: { $ifNull: ["$reactions", []] },
+                      as: "item",
+                      cond: { $eq: ["$$item.createdBy", userId] },
+                    },
+                  },
+                },
+                in: {
+                  $cond: [
+                    { $gt: [{ $size: "$$userReactions" }, 0] },
+                    {
+                      $cond: [
+                        { $eq: [{ $first: "$$userReactions.reaction" }, reaction] },
+                        // 1. نفس الـ Reaction -> احذفه
+                        {
+                          $filter: {
+                            input: "$$currentReactions",
+                            as: "item",
+                            cond: { $ne: ["$$item.createdBy", userId] },
+                          },
+                        },
+                        // 2. Reaction مختلف -> عدّله
+                        {
+                          $map: {
+                            input: "$$currentReactions",
+                            as: "item",
+                            in: {
+                              $cond: [
+                                { $eq: ["$$item.createdBy", userId] },
+                                {
+                                  $mergeObjects: [
+                                    "$$item",
+                                    { reaction, updatedAt: "$$NOW" },
+                                  ],
+                                },
+                                "$$item",
+                              ],
+                            },
+                          },
+                        },
+                      ],
+                    },
+                    // 3. مفيش Reaction سابق -> أضفه
+                    {
+                      $concatArrays: [
+                        "$$currentReactions",
+                        [
+                          {
+                            createdBy: userId,
+                            reaction,
+                            createdAt: "$$NOW",
+                            updatedAt: "$$NOW",
+                          },
+                        ],
+                      ],
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      ],
+      options: { updatePipeline: true, new: true },
+    });
+
+    if (!comment) {
+      throw new NotFoundException("Failed to react to comment");
+    }
+
+    return comment.toJSON() as IComment;
+  }
+
+  // Delete Comment / Reply (Soft by default, Hard if force=true)
+  async delete(
+    user: HUser,
+    commentId: string,
+    force: boolean = false,
+  ): Promise<IComment | { message: string }> {
+    const comment = await this.commentRepository.findOne({
+      filter: {
+        _id: commentId,
+        ...(force ? { paranoid: false } : {}),
+      } as any,
+    });
+
+    if (!comment) {
+      throw new NotFoundException(
+        force ? "Comment not found" : "Comment not found or already deleted",
+      );
+    }
+
+    const post = await this.postRepository.findOne({
+      filter: {
+        _id: comment.postId,
+        ...(force ? { paranoid: false } : {}),
+      } as any,
+    });
+
+    const isCommentOwner = comment.createdBy.toString() === user._id!.toString();
+    const isPostOwner = post?.createdBy.toString() === user._id!.toString();
+
+    if (!isCommentOwner && !isPostOwner) {
+      throw new BadRequestException("You are not authorized to delete this comment");
+    }
+
+    // جلب كل الردود التابعة للكومنت (لحذف إشعاراتها أيضاً)
+    const childReplies = await this.commentRepository.find({
+      filter: { commentId: comment._id, paranoid: false } as any,
+    });
+
+    const targetIdsToDelete = [
+      comment._id,
+      ...childReplies.map((reply) => reply._id),
+    ];
+
+    // =========================================================================
+    // Auto-Delete: حذف جميع الإشعارات المرتبطة بالكومنت وردوده تلقائياً
+    // =========================================================================
+    await notificationServiceController.deleteByTargetIds(targetIdsToDelete);
+
+    if (force) {
+      // ... (كود مسح ملفات الـ Cloud والكومنت نهائياً كما هو)
+      if (post) {
+        if (comment.attachments?.length) {
+          await cloudService.deleteFolderByPrefix({
+            prefix: `Post/${post.assetId}/Comments/${comment.assetId}`,
+          });
+        }
+        for (const reply of childReplies) {
+          if (reply.attachments?.length) {
+            await cloudService.deleteFolderByPrefix({
+              prefix: `Post/${post.assetId}/Comments/${reply.assetId}`,
+            });
+          }
+        }
+      }
+
+      if (childReplies.length) {
+        await this.commentRepository.deleteMany({
+          filter: { commentId: comment._id, force: true } as any,
         });
       }
-    }
 
-    // 3. حدث البيانات في الداتابيز
-    const comment = await this.commentRepository.updateOne({
-      filter: { _id: commentId, userId: user._id!.toString() },
-      data: {
-        content,
-        images: updatedImages,
-      },
-    });
-
-    // (اختياري) لو حابب تبعت إشعار عند تعديل الكومنت:
-    const post = await this.postRepository.findById({ id: existingComment.postId.toString() });
-    const postOwnerId = post?.userId;
-
-    if (postOwnerId && postOwnerId.toString() !== user._id!.toString()) {
-      await this.notificationService.notifyUser({
-        recipientId: new mongoose.Types.ObjectId(postOwnerId!.toString()),
-        senderId: new mongoose.Types.ObjectId(user._id!.toString()),
-        targetId: new mongoose.Types.ObjectId(existingComment.postId.toString()),
-        type: NotificationsTypesEnum.COMMENT,
-        title: "Comment Updated",
-        body: `${user.userName || user.firstName} updated their comment on your post`,
-      });
-    }
-
-    return comment as unknown as IResponseUpdate;
-  }
-  // delete comment
-  async deleteComment(user: IUser, commentId: string, force: boolean): Promise<IResponseUpdate> {
-    if (force) {
-      const filter: any = {
-        userId: user._id!.toString(),
-        _id: commentId,
-        force: true,
-      };
-
-      const result = await this.commentRepository.deleteOne({ filter });
-
-      if (result.deletedCount === 0) {
-        throw new NotFoundException("Comment not found or cannot be permanently deleted");
-      }
-
-      // حذف الإشعار المرتبط بالكومنت نهائياً
-      await this.notificationRepository.deleteOne({
-        filter: {
-          sender_id: user._id!,
-          target_id: toObjectId(commentId),
-          type: NotificationsTypesEnum.COMMENT,
-        },
+      await this.commentRepository.findOneAndDelete({
+        filter: { _id: commentId, force: true } as any,
       });
 
-      return result as unknown as IResponseUpdate;
+      return { message: "Comment permanently deleted" };
     }
 
-    // 2. إذا كان حذف ناعم عادي (Soft Delete)
-    const comment = await this.commentRepository.updateOne({
-      filter: {
-        userId: user._id!.toString(),
-        _id: commentId,
-        deletedAt: { $exists: false },
-      },
+    // Soft Delete للكومنت
+    const deletedComment = await this.commentRepository.findOneAndUpdate({
+      filter: { _id: commentId },
       data: { deletedAt: new Date() },
+      options: { new: true },
     });
 
-    if (comment.modifiedCount === 0) {
-      throw new NotFoundException("Comment not found or already in trash");
-    }
-
-    // حذف الإشعار المرتبط بالكومنت عشان ميظهرش إشعار لحاجة محذوفة
-    await this.notificationRepository.deleteOne({
-      filter: {
-        sender_id: user._id!,
-        target_id: new mongoose.Types.ObjectId(commentId),
-        type: NotificationsTypesEnum.COMMENT,
-      },
-    });
-
-    return comment as IResponseUpdate;
+    return deletedComment!.toJSON() as IComment;
   }
 }
 

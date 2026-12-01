@@ -1,127 +1,129 @@
 import { Router } from "express";
 import type { Request, Response, NextFunction } from "express";
-import { authentication, bearerAuth } from "../../middleware/authentication.middleware";
+import { authentication } from "../../middleware/authentication.middleware";
 import { postService } from "./posts.services";
 import { responceFormatter } from "../../middleware/responce.middleware";
-import { IResponse, IResponseDelete, IResponseUpdate } from "../../common/interface/responce.interface";
+import { IResponse, IResponseUpdate } from "../../common/interface/responce.interface";
 import { uploadMiddleware } from "../../middleware/multer.middleware";
 import { IPagination } from "../../common/interface/pagination.interface";
 import { validation } from "../../middleware/validation.middleware";
 import * as validators from "./posts.validation";
 import { IPost } from "../../common/interface/post.interface";
-import { cloudFileUpload, fileValidation, localFileUpload } from "../../common/utils/multer";
-import { AttachmentEnum, StorageApproach, TokenEnum } from "../../common/enum";
+import { fileValidation } from "../../common/utils/multer";
+import { AttachmentEnum } from "../../common/enum";
 import { IFile } from "../../common/types/file.type";
-import { IUser } from "../../common/interface/user.interface";
+import { HUser } from "../../DB/module";
+import { reactPostDto, updatePostDto } from "./dto/post.dto";
 
 const router = Router({ caseSensitive: true, strict: true });
 
 // get posts
 router.get(
-  "/",
-  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPagination<IPost>>> => {
-    const data = await postService.getPosts();
-    return { data };
-  }),
-);
-
-// get login userposts
-router.get(
-  "/login-user-posts",
-  authentication(),
-  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPagination<IPost>>> => {
-    const data = await postService.getUserPosts(req.user._id as unknown as string);
-    return { data };
-  }),
-);
-
-// get post by id
-router.get(
-  "/get-user-post/:postId",
-  authentication(),
-  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost>> => {
-    const data = await postService.getSinglePost(req.params.postId as string);
-    return { data };
-  }),
+    "/",
+    authentication(),
+    validation(validators.list),
+    responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPagination<IPost>>> => {
+        const data = await postService.list(req.user as HUser, req.validate.query);
+        return { data };
+    }),
 );
 
 // create post
 router.post(
-  "/",
-  async (req: Request, res: Response, next: NextFunction) => {
-    if (req.headers["authorization"]) {
-      await bearerAuth({ req });
-    }
-    next();
-  },
-  uploadMiddleware({
-    upload: (m) => m.array("images"),
-    validation: fileValidation.image,
-    isRequired: false,
-    storageApproach: AttachmentEnum.cloud,
-  }),
-  validation(validators.createPost),
-  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost>> => {
-    const data = await postService.createPost(req.body, req.files as IFile[], req.user as any);
-    return { data, status: 201 };
-  }),
+    "/",
+    authentication(),
+    uploadMiddleware({
+        upload: (m) => m.array("attachments"),
+        validation: fileValidation.image,
+        isRequired: false,
+        storageApproach: AttachmentEnum.cloud,
+    }),
+    validation(validators.create),
+    responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost>> => {
+
+        const data = await postService.create(req.validate.body, req.user as HUser, req.files as IFile[]);
+        return { data, status: 201 };
+    }),
 );
 
 // update post
 router.patch(
-  "/:postId",
-  authentication(),
-  uploadMiddleware({
-    upload: (m) => m.array("images"),
-    validation: fileValidation.image,
-    isRequired: false,
-    storageApproach: AttachmentEnum.cloud,
-  }),
-  validation(validators.createPost),
-  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponseUpdate> => {
-    const data = await postService.updatePost(
-      req.body,
-      req.files as IFile[],
-      req.user as IUser,
-      req.params.postId as string,
-    );
-    return { data } as unknown as IResponseUpdate;
-  }),
+    "/:postId",
+    authentication(),
+    uploadMiddleware({
+        upload: (m) => m.array("attachments"),
+        validation: fileValidation.image,
+        isRequired: false,
+        storageApproach: AttachmentEnum.cloud,
+    }),
+    validation(validators.update),
+    responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponseUpdate> => {
+        const data = await postService.update(
+            req.validate.params as updatePostDto['params'],
+            req.validate.body,
+            req.user as HUser,
+            req.files as IFile[],
+        );
+        return { data } as unknown as IResponseUpdate;
+    }),
 );
 
-// delete post
+// react post
+router.patch(
+    "/:postId/react",
+    authentication(),
+    validation(validators.react),
+    responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponseUpdate> => {
+        const data = await postService.react(
+            req.user as HUser,
+            req.validate.params as reactPostDto['params'],
+            req.validate.body as reactPostDto['body'],
+        );
+        return { data } as unknown as IResponseUpdate;
+    }),
+);
+
+// get single post
+router.get(
+    "/:postId",
+    authentication(),
+    validation(validators.postIdParam),
+    responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost>> => {
+        const data = await postService.getById(req.user as HUser, req.validate.params.postId);
+        return { data };
+    }),
+);
+
+// share post
+router.post(
+    "/:postId/share",
+    authentication(),
+    validation(validators.share),
+    responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost>> => {
+        const data = await postService.share(
+            req.user as HUser,
+            req.validate.params.postId,
+            req.validate.body?.content,
+        );
+        return { data, status: 201 };
+    }),
+);
+
+// delete post (soft by default, ?force=true for hard delete)
 router.delete(
-  "/:postId",
-  authentication(),
-  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponseUpdate> => {
-    const data = await postService.deletePost(
-      req.user,
-      req.params.postId as string,
-      req.query.force as unknown as boolean,
-    );
-
-    return { data } as unknown as IResponseUpdate;
-  }),
+    "/:postId",
+    authentication(),
+    validation(validators.deletePost),
+    responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPost | { message: string }>> => {
+        const data = await postService.delete(
+            req.user as HUser,
+            req.validate.params.postId,
+            req.validate.query?.force,
+        );
+        return { data };
+    }),
 );
 
-// share post
-router.patch(
-  "/share/:postId",
-  authentication(),
-  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponseUpdate> => {
-    const data = await postService.sharePost(req.user, req.params.postId as string);
-    return { data } as unknown as IResponseUpdate;
-  }),
-);
 
-// share post
-router.patch(
-  "/like/:postId",
-  authentication(),
-  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponseUpdate> => {
-    const data = await postService.likeUnlikePost(req.user, req.params.postId as string);
-    return { data } as unknown as IResponseUpdate;
-  }),
-);
 
 export default router;

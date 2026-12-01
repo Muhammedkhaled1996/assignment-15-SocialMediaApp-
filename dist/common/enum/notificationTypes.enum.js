@@ -7,6 +7,6 @@ var NotificationsTypesEnum;
     NotificationsTypesEnum[NotificationsTypesEnum["COMMENT"] = 1] = "COMMENT";
     NotificationsTypesEnum[NotificationsTypesEnum["FOLLOW"] = 2] = "FOLLOW";
     NotificationsTypesEnum[NotificationsTypesEnum["MESSAGE"] = 3] = "MESSAGE";
-    NotificationsTypesEnum[NotificationsTypesEnum["POST"] = 4] = "POST";
+    NotificationsTypesEnum[NotificationsTypesEnum["NEW_POST"] = 4] = "NEW_POST";
     NotificationsTypesEnum[NotificationsTypesEnum["SHARE"] = 5] = "SHARE";
 })(NotificationsTypesEnum || (exports.NotificationsTypesEnum = NotificationsTypesEnum = {}));

@@ -1,7 +1,7 @@
 import dns from "node:dns";
 dns.setServers(["8.8.8.8", "8.8.4.4"]);
 import express from "express";
-import { authenticationController, postsController, usersController } from "./modules";
+import { authenticationController, commentController, postsController, usersController } from "./modules";
 import { globalErrorHandling } from "./middleware";
 import { ORIGINS, PORT } from "./config";
 import { bootstrapDB } from "./DB/connections";
@@ -9,8 +9,7 @@ import cors from "cors";
 import { rateLimiterService } from "./common/utils";
 import helmet from "helmet";
 import morgan from "morgan";
-import { commentsController } from "./modules/comment";
-import { cloudService, notificationService } from "./common/service";
+import { cloudService } from "./common/service";
 import { ConflictException } from "./common/exception";
 import { notificationController } from "./modules/notification";
 import { promisify } from "node:util";
@@ -95,7 +94,7 @@ app.get("/uploads/*path", async (req: express.Request, res: express.Response, ne
 app.use("/auth", authenticationController);
 app.use("/user", usersController);
 app.use("/post", postsController);
-app.use("/comment", commentsController);
+app.use("/comment", commentController);
 app.use("/notification", notificationController);
 
 app.use(globalErrorHandling);

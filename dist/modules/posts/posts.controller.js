@@ -43,51 +43,42 @@ const validators = __importStar(require("./posts.validation"));
 const multer_1 = require("../../common/utils/multer");
 const enum_1 = require("../../common/enum");
 const router = (0, express_1.Router)({ caseSensitive: true, strict: true });
-router.get("/", (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await posts_services_1.postService.getPosts();
+router.get("/", (0, authentication_middleware_1.authentication)(), (0, validation_middleware_1.validation)(validators.list), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await posts_services_1.postService.list(req.user, req.validate.query);
     return { data };
 }));
-router.get("/login-user-posts", (0, authentication_middleware_1.authentication)(), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await posts_services_1.postService.getUserPosts(req.user._id);
-    return { data };
-}));
-router.get("/get-user-post/:postId", (0, authentication_middleware_1.authentication)(), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await posts_services_1.postService.getSinglePost(req.params.postId);
-    return { data };
-}));
-router.post("/", async (req, res, next) => {
-    if (req.headers["authorization"]) {
-        await (0, authentication_middleware_1.bearerAuth)({ req });
-    }
-    next();
-}, (0, multer_middleware_1.uploadMiddleware)({
-    upload: (m) => m.array("images"),
+router.post("/", (0, authentication_middleware_1.authentication)(), (0, multer_middleware_1.uploadMiddleware)({
+    upload: (m) => m.array("attachments"),
     validation: multer_1.fileValidation.image,
     isRequired: false,
     storageApproach: enum_1.AttachmentEnum.cloud,
-}), (0, validation_middleware_1.validation)(validators.createPost), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await posts_services_1.postService.createPost(req.body, req.files, req.user);
+}), (0, validation_middleware_1.validation)(validators.create), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await posts_services_1.postService.create(req.validate.body, req.user, req.files);
     return { data, status: 201 };
 }));
 router.patch("/:postId", (0, authentication_middleware_1.authentication)(), (0, multer_middleware_1.uploadMiddleware)({
-    upload: (m) => m.array("images"),
+    upload: (m) => m.array("attachments"),
     validation: multer_1.fileValidation.image,
     isRequired: false,
     storageApproach: enum_1.AttachmentEnum.cloud,
-}), (0, validation_middleware_1.validation)(validators.createPost), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await posts_services_1.postService.updatePost(req.body, req.files, req.user, req.params.postId);
+}), (0, validation_middleware_1.validation)(validators.update), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await posts_services_1.postService.update(req.validate.params, req.validate.body, req.user, req.files);
     return { data };
 }));
-router.delete("/:postId", (0, authentication_middleware_1.authentication)(), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await posts_services_1.postService.deletePost(req.user, req.params.postId, req.query.force);
+router.patch("/:postId/react", (0, authentication_middleware_1.authentication)(), (0, validation_middleware_1.validation)(validators.react), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await posts_services_1.postService.react(req.user, req.validate.params, req.validate.body);
     return { data };
 }));
-router.patch("/share/:postId", (0, authentication_middleware_1.authentication)(), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await posts_services_1.postService.sharePost(req.user, req.params.postId);
+router.get("/:postId", (0, authentication_middleware_1.authentication)(), (0, validation_middleware_1.validation)(validators.postIdParam), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await posts_services_1.postService.getById(req.user, req.validate.params.postId);
     return { data };
 }));
-router.patch("/like/:postId", (0, authentication_middleware_1.authentication)(), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await posts_services_1.postService.likeUnlikePost(req.user, req.params.postId);
+router.post("/:postId/share", (0, authentication_middleware_1.authentication)(), (0, validation_middleware_1.validation)(validators.share), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await posts_services_1.postService.share(req.user, req.validate.params.postId, req.validate.body?.content);
+    return { data, status: 201 };
+}));
+router.delete("/:postId", (0, authentication_middleware_1.authentication)(), (0, validation_middleware_1.validation)(validators.deletePost), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await posts_services_1.postService.delete(req.user, req.validate.params.postId, req.validate.query?.force);
     return { data };
 }));
 exports.default = router;

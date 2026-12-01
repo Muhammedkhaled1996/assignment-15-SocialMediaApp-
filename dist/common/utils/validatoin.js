@@ -57,7 +57,7 @@ exports.generalValidationFields = {
         return mongoose_1.default.Types.ObjectId.isValid(data);
     }, { message: lang == enum_1.LanguageEnum.AR ? "صيغة خطا" : "Invalid format" }),
     file: (lang) => {
-        return zod_1.z.strictObject({
+        return zod_1.z.object({
             fieldname: zod_1.z.string(),
             originalname: zod_1.z.string(),
             encoding: zod_1.z.string(),

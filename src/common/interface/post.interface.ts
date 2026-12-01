@@ -1,20 +1,25 @@
 import mongoose from "mongoose";
+import { IUser } from "./user.interface";
+import { PrivacyEnum, ReactionEnum } from "../enum";
+
+export interface IReaction {
+  createdBy: mongoose.Types.ObjectId | IUser
+  createdAt?: Date
+  updatedAt?: Date
+  reaction: ReactionEnum
+}
 
 export interface IPost {
-  id?: string;
-  _id?: mongoose.Schema.Types.ObjectId | string;
-  userId: mongoose.Schema.Types.ObjectId | string;
+  assetId: string
   content: string;
-  images?: string[];
-  comments?: mongoose.Schema.Types.ObjectId[];
-  likes?: {
-    userId: mongoose.Schema.Types.ObjectId | string;
-    createdAt: Date;
-  };
-  shares?: {
-    userId: mongoose.Schema.Types.ObjectId | string;
-    createdAt: Date;
-  };
+  attachments?: string[];
+  mentions?: mongoose.Types.ObjectId[] | IUser[]
+  reactions: IReaction[]
+  privacy: PrivacyEnum
+  sharedBy: mongoose.Types.ObjectId[] | IUser[]
+  allowShare: boolean
+
+  createdBy: mongoose.Types.ObjectId | IUser
   createdAt?: Date;
   updatedAt?: Date;
   deletedAt?: Date;

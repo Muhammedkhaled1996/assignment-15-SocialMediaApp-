@@ -3,6 +3,6 @@ export enum NotificationsTypesEnum {
   COMMENT,
   FOLLOW,
   MESSAGE,
-  POST,
+  NEW_POST,
   SHARE
 }

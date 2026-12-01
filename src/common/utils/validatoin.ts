@@ -86,7 +86,7 @@ export const generalValidationFields = {
       { message: lang == LanguageEnum.AR ? "صيغة خطا" : "Invalid format" },
     ),
   file: (lang: LanguageEnum) => {
-    return z.strictObject({
+    return z.object({
       fieldname: z.string(),
       originalname: z.string(),
       encoding: z.string(),

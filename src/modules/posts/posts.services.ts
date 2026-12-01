@@ -1,347 +1,524 @@
-import { unlink } from "node:fs/promises";
-import { ConflictException, NotFoundException } from "../../common/exception/domain.exception.js";
+import { BadRequestException, NotFoundException } from "../../common/exception/domain.exception.js";
 import { PostRepository } from "../../common/repository/post.repository.js";
 import { UserRepository } from "../../common/repository/user.repository.js";
 import { IPagination } from "./../../common/interface/pagination.interface";
-import { IResponseUpdate } from "../../common/interface/responce.interface.js";
 import { IPost } from "./../../common/interface/post.interface";
-import { IUser } from "../../common/interface/user.interface.js";
 import { IFile } from "../../common/types/file.type.js";
 import { cloudService } from "../../common/service/cloud.service.js";
-import mongoose from "mongoose";
-import { NotificationRepository } from "../../common/repository/notification.repository.js";
+import mongoose, { Types } from "mongoose";
 import { NotificationsTypesEnum } from "../../common/enum/notificationTypes.enum.js";
 import { FollowStatus } from "../../common/enum/followStatus.enum.js";
 import { notificationService, NotificationService } from "../../common/service/notification.service.js";
 import { toObjectId } from "../../common/utils/toObjectId.js";
+import { createPostDto, listPostDto, reactPostDto, updatePostDto } from "./dto/post.dto.js";
+import { HUser } from "../../DB/module/user.model.js";
+import { randomUUID } from "node:crypto";
+import { PrivacyEnum } from "../../common/enum/reaction.enum.js";
 
 export class PostService {
-  private userRepository: UserRepository;
-  private notificcationRepository: NotificationRepository;
-  private notificationService: NotificationService;
-  private postRepository: PostRepository;
+  private readonly userRepository: UserRepository;
+  private readonly notificationService: NotificationService;
+  private readonly postRepository: PostRepository;
   constructor() {
     this.userRepository = new UserRepository();
     this.notificationService = notificationService;
-    this.notificcationRepository = new NotificationRepository();
     this.postRepository = new PostRepository();
   }
 
+  private getPrivacy(user: HUser) {
+    const acceptedFollowingIds = user.followings
+      ?.filter((following) => following.status === FollowStatus.ACCEPTED)
+      .map((following) => following.id) || [];
+
+    return {
+      $or: [
+        { privacy: PrivacyEnum.PUBLIC },
+        { privacy: PrivacyEnum.FRIENDS, createdBy: { $in: [user._id, ...acceptedFollowingIds] } },
+        { privacy: PrivacyEnum.ONLY_ME, createdBy: user._id }
+      ]
+    }
+  }
+
   // get posts
-  getPosts(): Promise<IPagination<IPost>> {
-    const posts = this.postRepository.paginate({
-      filter: {},
-      options: {
-        populate: [
-          {
-            path: "userId",
-            select: "_id firstName lastName userName image",
-          },
-          {
-            path: "comments",
-            select: "_id content images createdAt",
-            populate: { path: "userId", select: "_id firstName lastName userName image" },
-          },
-        ],
-      },
-    });
-    if (!posts) {
-      throw new NotFoundException("No posts found");
-    }
-    return posts;
-  }
+  async list(user: HUser, { page, limit, search }: listPostDto['query']): Promise<IPagination<IPost>> {
+    const privacyFilter = this.getPrivacy(user);
 
-  // get login user posts
-  getUserPosts(userId: string): Promise<IPagination<IPost>> {
-    const posts = this.postRepository.paginate({
-      filter: { userId },
-      options: {
-        populate: [
+    // بناء الفلتر الأساسي مع دمج البحث بأمان باستخدام $and
+    const filter: any = search
+      ? {
+        $and: [
+          privacyFilter,
           {
-            path: "userId",
-            select: "_id firstName lastName userName image",
-          },
-          {
-            path: "comments",
-            select: "_id content images createdAt",
-            populate: { path: "userId", select: "_id firstName lastName userName image" },
+            content: { $regex: search, $options: "i" },
           },
         ],
-      },
-    });
-    if (!posts) {
-      throw new NotFoundException("No posts found for this user");
-    }
-    return posts;
-  }
+      }
+      : privacyFilter;
 
-  // get single post
-  async getSinglePost(postId: string): Promise<IPost> {
-    const post = await this.postRepository.findOne({
-      filter: { _id: postId },
+    const posts = await this.postRepository.paginate({
+      filter,
+      page,
+      limit,
       options: {
+        sort: { createdAt: -1 }, // ترتيب البوستات من الأحدث للأقدم
         populate: [
-          {
-            path: "userId",
-            select: "_id firstName lastName userName image",
-          },
+          { path: "createdBy", select: "userName firstName lastName profilePicture" },
           {
             path: "comments",
-            select: "_id content images createdAt",
-            populate: { path: "userId", select: "_id firstName lastName userName image" },
+            match: { commentId: { $exists: false } },
+            populate: [
+              { path: "createdBy", select: "userName firstName lastName profilePicture" },
+              { path: "replies", populate: { path: "replies" } },
+            ],
           },
         ],
-        // lean: true,
       },
     });
-    if (!post) {
-      throw new NotFoundException("Post not found");
+
+    if (!posts) {
+      throw new NotFoundException("no posts found");
     }
-    return post;
+
+    return posts;
   }
 
   // create post
-  async createPost({ content }: { content: string }, files: IFile[] = [], user: IUser): Promise<IPost> {
-    // 1. ولّد ID البوست مقدماً
-    const postId = new mongoose.Types.ObjectId();
+  async create({ allowShare, privacy, content, mentions }: createPostDto['body'], user: HUser, files: IFile[]): Promise<IPost> {
 
-    // 2. ارفع الصور جوه فولدر خاص بالبوست ده تحديداً!
-    const images = files.length
-      ? await cloudService.uploadAssets({
-          files,
-          folder: `Posts/${user._id}/${postId.toString()}`,
-        })
-      : [];
+    const assetId = randomUUID()
 
-    // 3. احفظ البوست في الداتابيز بنفس الـ _id
+    let attachments: string[] = []
+
+    if (mentions?.length && (await this.userRepository.find({ filter: { _id: { $in: mentions } } })).length != mentions.length) {
+      throw new NotFoundException("Some of mentions accounts not exists")
+    }
+
+    if (files?.length) {
+      attachments = await cloudService.uploadAssets({
+        files,
+        folder: `Posts/${assetId}`,
+      });
+    }
+
     const post = await this.postRepository.createOne({
       data: {
-        _id: postId,
-        userId: user._id,
+        assetId,
         content,
-        images,
-      },
-    });
+        attachments,
+        allowShare,
+        privacy,
+        mentions,
+        createdBy: user._id
+      }
+    })
 
-    // 4. (اختياري) إرسال إشعار للمتابعين المقبولين فقط
-    const acceptedFollowers = user.followers?.filter((f) => f.status === FollowStatus.ACCEPTED) || [];
+    // 1. استخراج IDs المتابعين المقبولين
+    const acceptedFollowersIds = (user.followers || [])
+      .filter(
+        (follower) =>
+          follower.status === FollowStatus.ACCEPTED &&
+          follower.id.toString() !== user._id!.toString()
+      )
+      .map((follower) => follower.id);
 
-    if (acceptedFollowers.length > 0) {
-      Promise.all(
-        acceptedFollowers.map((follower) =>
+    // 2. إرسال الإشعارات لكل المتابعين في نفس الوقت
+    if (acceptedFollowersIds.length > 0) {
+      const senderName = user.userName || user.firstName;
+      const postPreview = content ? `: "${content.slice(0, 30)}..."` : "";
+
+      await Promise.all(
+        acceptedFollowersIds.map((followerId) =>
           this.notificationService.notifyUser({
-            recipientId: new mongoose.Types.ObjectId(follower.id.toString()),
+            recipientId: new mongoose.Types.ObjectId(followerId.toString()),
             senderId: new mongoose.Types.ObjectId(user._id!.toString()),
-            targetId: postId,
-            type: NotificationsTypesEnum.POST,
+            targetId: new mongoose.Types.ObjectId(post._id.toString()),
+            type: NotificationsTypesEnum.NEW_POST, // تأكد من إضافة النوع ده في الـ Enum عندك
             title: "New Post",
-            body: `${user.userName || user.firstName} shared a new post${content ? `: "${content.slice(0, 30)}..."` : ""}`,
-          }),
-        ),
+            body: `${senderName} published a new post${postPreview}`,
+          })
+        )
       );
     }
 
-    return post;
+    return post
   }
 
   // update post
-  async updatePost(
-    { content }: { content: string },
-    files: IFile[],
-    user: any,
-    postId: string,
-  ): Promise<IResponseUpdate> {
-    const existingPost = await this.postRepository.findOne({
-      filter: { userId: user._id, _id: postId },
-    });
-    if (!existingPost) {
-      throw new NotFoundException("Post not found");
-    }
-
-    let updatedImages = existingPost.images || [];
-
-    // لو اليوزر بعت صور جديدة
-    if (files?.length > 0) {
-      // 1. ارفع الصور الجديدة الأول (سواء cloudService أو localService)
-      updatedImages = await cloudService.uploadAssets({
-        files,
-        folder: `Posts/${existingPost.userId}`,
+  async update(
+    { postId }: updatePostDto['params'],
+    {
+      allowShare,
+      privacy,
+      content,
+      mentions = [],
+      removeAttachments = [],
+      removeMentions = [],
+    }: updatePostDto['body'],
+    user: HUser,
+    files: IFile[] = [],
+  ): Promise<IPost> {
+    // 1. Deduplicate incoming mentions before querying
+    const uniqueMentions = [...new Set(mentions)];
+    if (uniqueMentions.length) {
+      const foundUsers = await this.userRepository.find({
+        filter: { _id: { $in: uniqueMentions } },
       });
-
-      // 2. بعد ما الرفع ينجح، امسح الصور القديمة بأمان
-      if (existingPost.images?.length) {
-        await cloudService.deleteAssets(existingPost.images).catch((err) => {
-          console.error("Failed to delete old images:", err);
-        });
+      if (foundUsers.length !== uniqueMentions.length) {
+        throw new NotFoundException('Some mentioned accounts do not exist');
       }
     }
 
-    const post = await this.postRepository.updateOne({
-      filter: { userId: user._id, _id: postId },
-      data: {
-        content: content ?? existingPost.content,
-        images: updatedImages,
-      },
+    // 2. Fetch existing post
+    const post = await this.postRepository.findOne({
+      filter: { _id: postId, createdBy: user._id },
     });
-
-    if (post.modifiedCount === 0) {
-      throw new NotFoundException("Post not found or no changes made");
+    if (!post) {
+      throw new NotFoundException('Invalid post ID');
     }
 
-    // 2. بعد ما الرفع ينجح، امسح الصور القديمة بأمان
-    if (existingPost.images?.length) {
-      await cloudService.deleteAssets(existingPost.images).catch((err) => {
-        console.error("Failed to delete old images:", err);
+    // 3. Safely calculate attachment lengths
+    const existingAttachments = post.attachments ?? [];
+    const validRemoveAttachments = removeAttachments.filter((ele) =>
+      existingAttachments.includes(ele),
+    );
+
+    const postAttachmentsLength =
+      existingAttachments.length + files.length - validRemoveAttachments.length;
+
+    if (postAttachmentsLength > 10) {
+      throw new BadRequestException('Post cannot hold more than 10 files');
+    }
+
+    const postContent = content ?? post.content ?? '';
+    if (!postContent.trim().length && postAttachmentsLength < 1) {
+      throw new BadRequestException('Post cannot be empty');
+    }
+
+    // 4. Upload new files
+    let newAttachments: string[] = [];
+    if (files.length) {
+      newAttachments = await cloudService.uploadAssets({
+        files,
+        folder: `Posts/${post.assetId}`,
       });
     }
 
-    return post as IResponseUpdate;
+    // 5. Update DB first (wrap arrays in $ifNull so $setUnion/$setDifference never fail)
+    const uPost = await this.postRepository.findOneAndUpdate({
+      filter: {
+        _id: postId, createdBy: user._id
+        , $expr: {
+          $lte: [
+            {
+              $size: {
+                $setUnion: [
+                  { $setDifference: [{ $ifNull: ['$attachments', []] }, removeAttachments] },
+                  newAttachments,
+                ],
+              },
+            },
+            10,
+          ]
+        }
+      },
+      data: [
+        {
+          $set: {
+            allowShare: allowShare ?? post.allowShare,
+            privacy: privacy ?? post.privacy,
+            content: postContent,
+            mentions: {
+              $setUnion: [
+                {
+                  $setDifference: [
+                    { $ifNull: ['$mentions', []] },
+                    removeMentions.map((ele) => toObjectId(ele)),
+                  ],
+                },
+                uniqueMentions.map((ele) => toObjectId(ele)),
+              ],
+            },
+            attachments: {
+              $setUnion: [
+                {
+                  $setDifference: [
+                    "$attachments",
+                    removeAttachments,
+                  ],
+                },
+                newAttachments,
+              ],
+            },
+          },
+        },
+      ],
+      options: { updatePipeline: true, new: true },
+    });
+
+    // 6. Rollback newly uploaded assets on DB failure; otherwise delete ONLY removed assets
+    if (!uPost) {
+      if (newAttachments.length) {
+        await cloudService.deleteAssets(newAttachments);
+      }
+      throw new NotFoundException('Invalid post');
+    }
+
+    if (validRemoveAttachments.length) {
+      await cloudService.deleteAssets(validRemoveAttachments);
+    }
+
+    return uPost.toJSON() as IPost;
   }
 
-  //  Soft Delete (الحذف الناعم - نقل لسلة المهملات)
-  async deletePost(user: IUser, postId: string, force: boolean): Promise<IResponseUpdate> {
+  // react post
+  async react(user: HUser, { postId }: reactPostDto['params'], { reaction }: reactPostDto['body']): Promise<IPost> {
+
+
+    const userId = new Types.ObjectId(user._id);
+
+    const post = await this.postRepository.findOneAndUpdate({
+      filter: { _id: postId, ...this.getPrivacy(user) },
+      data: [
+        {
+          $set: {
+            reactions: {
+              $let: {
+                vars: {
+                  // تأمين المصفوفة لو كانت null أو مش موجودة
+                  currentReactions: { $ifNull: ["$reactions", []] },
+                  userReactions: {
+                    $filter: {
+                      input: { $ifNull: ["$reactions", []] },
+                      as: "item",
+                      cond: { $eq: ["$$item.createdBy", userId] }
+                    }
+                  }
+                },
+                in: {
+                  $cond: [
+                    { $gt: [{ $size: "$$userReactions" }, 0] },
+                    // لو اليوزر عامل reaction قبل كده
+                    {
+                      $cond: [
+                        { $eq: [{ $first: "$$userReactions.reaction" }, reaction] },
+                        // 1. نفس الـ reaction -> احذفه
+                        {
+                          $filter: {
+                            input: "$$currentReactions",
+                            as: "item",
+                            cond: { $ne: ["$$item.createdBy", userId] }
+                          }
+                        },
+                        // 2. reaction مختلف -> عدله
+                        {
+                          $map: {
+                            input: "$$currentReactions",
+                            as: "item",
+                            in: {
+                              $cond: [
+                                { $eq: ["$$item.createdBy", userId] },
+                                {
+                                  $mergeObjects: [
+                                    "$$item",
+                                    {
+                                      reaction,
+                                      updatedAt: "$$NOW"
+                                    }
+                                  ]
+                                },
+                                "$$item"
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    // 3. لو اليوزر معملش reaction قبل كده -> ضيفه
+                    {
+                      $concatArrays: [
+                        "$$currentReactions",
+                        [
+                          {
+                            createdBy: userId,
+                            reaction,
+                            createdAt: "$$NOW",
+                            updatedAt: "$$NOW"
+                          }
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ],
+      options: {
+        updatePipeline: true,
+        new: true
+      }
+    });
+
+    if (!post) {
+      throw new NotFoundException("fail to find post")
+    }
+
+    return post.toJSON() as IPost
+  }
+
+  // Get Single Post
+  async getById(user: HUser, postId: string): Promise<IPost> {
+    const post = await this.postRepository.findOne({
+      filter: {
+        _id: postId,
+        ...this.getPrivacy(user),
+      },
+      options: {
+        populate: [
+          { path: "createdBy", select: "userName firstName lastName profilePicture" },
+          {
+            path: "comments",
+            match: { commentId: { $exists: false } },
+            populate: { path: "replies", populate: { path: "replies" } },
+          },
+        ],
+      },
+    });
+
+    if (!post) {
+      throw new NotFoundException("Post not found or you don't have permission to view it");
+    }
+
+    return post.toJSON() as IPost;
+  }
+
+  // Delete Post (Soft by default, Hard if force=true)
+  async delete(
+    user: HUser,
+    postId: string,
+    force: boolean = false,
+  ): Promise<IPost | { message: string }> {
+    // 1. حالة الحذف النهائي (Hard Delete)
     if (force) {
-      // 1. ابحث عن البوست الأول (بما فيهم المحذوفين Soft Delete) عشان تجيب مسارات الصور
       const post = await this.postRepository.findOne({
         filter: {
           _id: postId,
-          userId: user._id!.toString(),
-        },
-        options: { paranoid: false }, // أو حسب طريقتك في تخطي الـ Soft Delete hook في الـ Repository
+          createdBy: user._id,
+          paranoid: false,
+        } as any,
       });
 
       if (!post) {
-        throw new NotFoundException("Post not found or cannot be permanently deleted");
+        throw new NotFoundException("Post not found");
       }
 
-      // 2. امسح الصور من الكلاود (أو اللوكال) لو البوست فيه صور
-      await cloudService
-        .deleteFolderByPrefix({ prefix: `Posts/${user._id}/${postId}` }) // <-- اتأكد إن ده نفس مسار الرفع بالظبط!
-        .catch((err) => {
-          console.error("Failed to delete post folder:", err);
-        });
+      if (post.attachments?.length) {
+        await cloudService.deleteFolderByPrefix({ prefix: `Posts/${post.assetId}` });
+      }
 
-      // 3. امسح البوست نهائياً من الداتابيز
-      const result = await this.postRepository.deleteOne({
-        filter: { _id: postId, userId: user._id!.toString() },
+      await this.postRepository.findOneAndDelete({
+        filter: {
+          _id: postId,
+          createdBy: user._id,
+          force: true,
+        } as any,
       });
 
-      return result as unknown as IResponseUpdate;
+      return { message: "Post permanently deleted" };
     }
 
-    // 2. إذا كان حذف ناعم عادي (Soft Delete) -> هنا مش بنمسح الصور عشان لو اليوزر عمل Restore
-    const post = await this.postRepository.updateOne({
+    // 2. حالة الحذف المؤقت (Soft Delete - Default)
+    const post = await this.postRepository.findOneAndUpdate({
       filter: {
-        userId: user._id!.toString(),
         _id: postId,
-        deletedAt: { $exists: false },
+        createdBy: user._id,
       },
-      data: { deletedAt: new Date() },
+      data: {
+        deletedAt: new Date(),
+      },
+      options: { new: true },
     });
 
-    if (post.modifiedCount === 0) {
-      throw new NotFoundException("Post not found or already in trash");
+    if (!post) {
+      throw new NotFoundException("Post not found or already deleted");
     }
 
-    return post as IResponseUpdate;
+    return post.toJSON() as IPost;
   }
 
-  // like / unlike post
-  async likeUnlikePost(user: IUser, postId: string): Promise<IResponseUpdate> {
-    const existingPost = (await this.postRepository.findOne({
-      filter: { _id: postId },
-    })) as IPost;
+  // Share Post (Once per user)
+  async share(user: HUser, postId: string, content?: string): Promise<IPost> {
+    const originalPost = await this.postRepository.findOne({
+      filter: {
+        _id: postId,
+        ...this.getPrivacy(user),
+      },
+    });
 
-    if (!existingPost) {
+    if (!originalPost) {
       throw new NotFoundException("Post not found");
     }
 
-    const isLiked =
-      Array.isArray(existingPost.likes) && existingPost.likes.some((id) => id.toString() === user._id?.toString());
+    if (originalPost.allowShare === false) {
+      throw new BadRequestException("Sharing is disabled for this post");
+    }
 
-    const updateData = isLiked ? { $pull: { likes: user._id } } : { $addToSet: { likes: user._id } };
+    const userId = new Types.ObjectId(user._id);
 
-    const post = await this.postRepository.updateOne({
-      filter: { _id: postId },
-      data: updateData,
+    // 1. التحقق المبدئي مما إذا كان المستخدم قد شارك البوست مسبقاً
+    const alreadyShared = originalPost.sharedBy?.some(
+      (id) => id.toString() === userId.toString()
+    );
+
+    if (alreadyShared) {
+      throw new BadRequestException("You have already shared this post");
+    }
+
+    // 2. تحديث ذري (Atomic): يشترط عدم وجود userId في sharedBy لمنع التكرار عند تزامن الطلبات
+    const updatedOriginal = await this.postRepository.findOneAndUpdate({
+      filter: {
+        _id: postId,
+        sharedBy: { $ne: userId },
+      },
+      data: {
+        $addToSet: { sharedBy: userId },
+      },
+      options: { new: true },
     });
 
-    if (post.modifiedCount === 0) {
-      throw new NotFoundException("Post not found or no changes made");
+    if (!updatedOriginal) {
+      throw new BadRequestException("You have already shared this post");
     }
 
-    const postOwnerId = existingPost.userId;
-
-    // نتأكد إن اللي عمل لايك مش هو نفسه صاحب البوست
-    if (postOwnerId && postOwnerId.toString() !== user._id!.toString()) {
-      if (!isLiked) {
-        // 1. حالة الـ Like: ابعت واحفظ الإشعار
-        await this.notificationService.notifyUser({
-          recipientId: new mongoose.Types.ObjectId(postOwnerId.toString()),
-          senderId: new mongoose.Types.ObjectId(user._id!.toString()),
-          targetId: new mongoose.Types.ObjectId(postId),
-          type: NotificationsTypesEnum.LIKE,
-          title: "New Like",
-          body: `${user.userName || user.firstName} liked your post`,
-        });
-      } else {
-        // 2. حالة الـ Unlike: امسح الإشعار القديم من الداتابيز
-        await this.notificcationRepository.deleteOne({
-          filter: {
-            recipient_id: toObjectId(postOwnerId.toString()),
-            sender_id: toObjectId(user._id!.toString()),
-            target_id: toObjectId(postId),
-            type: NotificationsTypesEnum.LIKE,
-          },
-        });
-      }
-    }
-
-    return post as IResponseUpdate;
-  }
-
-  // share post
-  async sharePost(user: IUser, postId: string): Promise<IResponseUpdate> {
-    const existingPost = (await this.postRepository.findOne({
-      filter: { _id: postId },
-    })) as IPost;
-
-    if (!existingPost) {
-      throw new NotFoundException("Post not found");
-    }
-
-    const isShared =
-      Array.isArray(existingPost.shares) && existingPost.shares.some((id) => id.toString() === user._id?.toString());
-
-    if (isShared) {
-      throw new ConflictException("Post already shared by this user");
-    }
-
-    const post = await this.postRepository.updateOne({
-      filter: { _id: postId },
-      data: { $addToSet: { shares: user._id } },
+    // 3. إنشاء بوست جديد في بروفايل اليوزر بيعرض البوست المتشارك
+    const sharedPost = await this.postRepository.createOne({
+      data: {
+        assetId: randomUUID(),
+        content: content || originalPost.content,
+        attachments: originalPost.attachments,
+        allowShare: true,
+        privacy: PrivacyEnum.PUBLIC,
+        createdBy: user._id,
+      },
     });
 
-    if (post.modifiedCount === 0) {
-      throw new NotFoundException("Post not found or no changes made");
-    }
-
-    // إرسال إشعار لصاحب البوست الأصلي (بشرط ميكونش هو اللي عمل شير لبوسته)
-    const postOwnerId = existingPost.userId; // أو createdBy حسب اسم الحقل في IPost عندك
-
-    if (postOwnerId && postOwnerId.toString() !== user._id!.toString()) {
+    // 4. إرسال إشعار لصاحب البوست الأصلي (لو مش هو نفس الشخص)
+    if (originalPost.createdBy.toString() !== userId.toString()) {
+      const senderName = user.userName || user.firstName;
       await this.notificationService.notifyUser({
-        recipientId: new mongoose.Types.ObjectId(postOwnerId.toString()),
-        senderId: new mongoose.Types.ObjectId(user._id!.toString()),
-        targetId: new mongoose.Types.ObjectId(postId),
-        type: NotificationsTypesEnum.SHARE, // تأكد إن SHARE موجودة في الـ Enum
+        recipientId: new mongoose.Types.ObjectId(originalPost.createdBy.toString()),
+        senderId: userId,
+        targetId: new mongoose.Types.ObjectId(originalPost._id.toString()),
+        type: NotificationsTypesEnum.NEW_POST,
         title: "Post Shared",
-        body: `${user.userName || user.firstName} shared your post`,
+        body: `${senderName} shared your post`,
       });
     }
 
-    return post as IResponseUpdate;
+    return sharedPost.toJSON() as IPost;
   }
+
 }
 
 export const postService = new PostService();

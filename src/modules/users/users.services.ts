@@ -115,6 +115,7 @@ export class UserService {
     const existingFollower = await this.userRepository.findById({ id: followerId });
     const existingFollowing = await this.userRepository.findById({ id: targetUserId });
 
+
     if (!existingFollower || !existingFollowing) {
       throw new NotFoundException("user not found");
     }
@@ -158,9 +159,8 @@ export class UserService {
       targetId: existingFollower._id!,
       type: NotificationsTypesEnum.FOLLOW,
       title: existingFollowing.isPrivate ? "Follow Request" : "New Follower",
-      body: `${existingFollower.userName || existingFollower.firstName} ${
-        existingFollowing.isPrivate ? "requested to follow you" : "started following you"
-      }`,
+      body: `${existingFollower.userName || existingFollower.firstName} ${existingFollowing.isPrivate ? "requested to follow you" : "started following you"
+        }`,
     });
 
     return;
@@ -301,7 +301,7 @@ export class UserService {
     if (!existingUser) {
       throw new NotFoundException("user not found");
     }
-    
+
     existingUser.isPrivate = !existingUser.isPrivate;
     await existingUser.save();
     return;

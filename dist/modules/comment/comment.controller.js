@@ -38,39 +38,67 @@ const authentication_middleware_1 = require("../../middleware/authentication.mid
 const responce_middleware_1 = require("../../middleware/responce.middleware");
 const multer_middleware_1 = require("../../middleware/multer.middleware");
 const validation_middleware_1 = require("../../middleware/validation.middleware");
+const validators = __importStar(require("./comment.validation"));
 const multer_1 = require("../../common/utils/multer");
 const enum_1 = require("../../common/enum");
 const comment_services_1 = require("./comment.services");
-const validators = __importStar(require("./comment.validation"));
 const router = (0, express_1.Router)({ caseSensitive: true, strict: true });
-router.get("/:commentId", (0, authentication_middleware_1.authentication)(), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await comment_services_1.commentService.getSingleComment(req.params.commentId);
+router.get("/", (0, authentication_middleware_1.authentication)(), (0, validation_middleware_1.validation)(validators.list), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await comment_services_1.commentService.list(req.user, req.validate.query);
     return { data };
 }));
-router.get("/post-comments/:postId", (0, authentication_middleware_1.authentication)(), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await comment_services_1.commentService.getPostComments(req.params.postId);
-    return { data };
-}));
-router.post("/:postId", (0, authentication_middleware_1.authentication)(), (0, multer_middleware_1.uploadMiddleware)({
-    upload: (m) => m.array("images"),
+router.post("/", (0, authentication_middleware_1.authentication)(), (0, multer_middleware_1.uploadMiddleware)({
+    upload: (m) => m.array("attachments"),
     validation: multer_1.fileValidation.image,
     isRequired: false,
     storageApproach: enum_1.AttachmentEnum.cloud,
-}), (0, validation_middleware_1.validation)(validators.createComment), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await comment_services_1.commentService.createComment(req.body, req.params.postId, req.files, req.user);
+}), (0, validation_middleware_1.validation)(validators.create), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await comment_services_1.commentService.create(req.validate.body, req.user, req.files);
+    return { data, status: 201 };
+}));
+router.post("/reply", (0, authentication_middleware_1.authentication)(), (0, multer_middleware_1.uploadMiddleware)({
+    upload: (m) => m.array("attachments"),
+    validation: multer_1.fileValidation.image,
+    isRequired: false,
+    storageApproach: enum_1.AttachmentEnum.cloud,
+}), (0, validation_middleware_1.validation)(validators.reply), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await comment_services_1.commentService.reply(req.validate.body, req.user, req.files);
     return { data, status: 201 };
 }));
 router.patch("/:commentId", (0, authentication_middleware_1.authentication)(), (0, multer_middleware_1.uploadMiddleware)({
-    upload: (m) => m.array("images"),
+    upload: (m) => m.array("attachments"),
     validation: multer_1.fileValidation.image,
     isRequired: false,
     storageApproach: enum_1.AttachmentEnum.cloud,
-}), (0, validation_middleware_1.validation)(validators.updateComment), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await comment_services_1.commentService.updateComment(req.body, req.files, req.user, req.params.commentId);
+}), (0, validation_middleware_1.validation)(validators.update), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await comment_services_1.commentService.update({ commentId: req.validate.params.commentId }, req.validate.body, req.user, req.files);
     return { data };
 }));
-router.delete("/:commentId", (0, authentication_middleware_1.authentication)(), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
-    const data = await comment_services_1.commentService.deleteComment(req.user, req.params.commentId, req.query.force);
+router.patch("/:parentCommentId/replies/:commentId", (0, authentication_middleware_1.authentication)(), (0, multer_middleware_1.uploadMiddleware)({
+    upload: (m) => m.array("attachments"),
+    validation: multer_1.fileValidation.image,
+    isRequired: false,
+    storageApproach: enum_1.AttachmentEnum.cloud,
+}), (0, validation_middleware_1.validation)(validators.updateReply), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await comment_services_1.commentService.update({
+        parentCommentId: req.validate.params.parentCommentId,
+        commentId: req.validate.params.commentId,
+    }, req.validate.body, req.user, req.files);
+    return { data };
+}));
+router.patch("/:commentId/react", (0, authentication_middleware_1.authentication)(), (0, validation_middleware_1.validation)(validators.react), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await comment_services_1.commentService.react(req.user, { commentId: req.validate.params.commentId }, req.validate.body);
+    return { data };
+}));
+router.patch("/:parentCommentId/replies/:commentId/react", (0, authentication_middleware_1.authentication)(), (0, validation_middleware_1.validation)(validators.reactReply), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await comment_services_1.commentService.react(req.user, {
+        parentCommentId: req.validate.params.parentCommentId,
+        commentId: req.validate.params.commentId,
+    }, req.validate.body);
+    return { data };
+}));
+router.delete("/:commentId", (0, authentication_middleware_1.authentication)(), (0, validation_middleware_1.validation)(validators.deleteComment), (0, responce_middleware_1.responceFormatter)(async (req, res, next) => {
+    const data = await comment_services_1.commentService.delete(req.user, req.validate.params.commentId, req.validate.query?.force);
     return { data };
 }));
 exports.default = router;

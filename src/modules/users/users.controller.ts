@@ -84,6 +84,15 @@ router.patch(
   }),
 );
 
+// toggle private
+router.post(
+  "/toggle-private",
+  authentication(),
+  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    await UserService.togglePrivate(req.user._id!.toString());
+  }),
+);
+
 // follow user
 router.post(
   "/follow/:id",
@@ -128,18 +137,9 @@ router.post(
 router.post(
   "/reject-follow-request/:id",
   authentication(),
-  validation(validator.followUser),
+  validation(validator.acceptFriendRequest),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     await UserService.rejectFollowRequest(req.user._id!.toString(), req.validate.params);
-  }),
-);
-
-// toggle private
-router.post(
-  "/toggle-private",
-  authentication(),
-  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    await UserService.togglePrivate(req.user._id!.toString());
   }),
 );
 
