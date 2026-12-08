@@ -126,3 +126,33 @@ export const search = (lang: LanguageEnum) => {
     }),
   });
 };
+
+
+// ================= GQL Validations =================
+
+export const GQLSearchUsers = (lang: LanguageEnum) => {
+  return z.strictObject({
+    search: z.string().trim().min(2),
+  });
+};
+
+export const GQLUserId = (lang: LanguageEnum) => {
+  return z.strictObject({
+    id: generalValidationFields.id(lang),
+  });
+};
+
+export const GQLUpdateUser = (lang: LanguageEnum) => {
+  return z.strictObject({
+    userName: generalValidationFields.userName(lang).optional(),
+    phone: generalValidationFields.phone(lang).optional(),
+    gender: generalValidationFields.gender(lang).optional(),
+  });
+};
+
+export const GQLFollowUser = (lang: LanguageEnum) => {
+  return z.strictObject({
+    id: generalValidationFields.id(lang),
+    FCM: z.string().optional(),
+  });
+};

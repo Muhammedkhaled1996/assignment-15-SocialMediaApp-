@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deleteComment = exports.reactReply = exports.react = exports.updateReply = exports.update = exports.replyIdParam = exports.commentIdParam = exports.reply = exports.create = exports.list = void 0;
+exports.GQLDeleteComment = exports.GQLReactComment = exports.GQLUpdateComment = exports.GQLReplyComment = exports.GQLCreateComment = exports.GQLListComments = exports.deleteComment = exports.reactReply = exports.react = exports.updateReply = exports.update = exports.replyIdParam = exports.commentIdParam = exports.reply = exports.create = exports.list = void 0;
 const zod_1 = require("zod");
 const enum_1 = require("../../common/enum");
 const utils_1 = require("../../common/utils");
@@ -162,3 +162,97 @@ const deleteComment = (lang) => {
     });
 };
 exports.deleteComment = deleteComment;
+const GQLListComments = (lang) => {
+    return zod_1.z.strictObject({
+        page: zod_1.z.number().int().min(1).default(1),
+        limit: zod_1.z.number().int().min(1).max(100).default(10),
+        search: zod_1.z.string().trim().optional(),
+    });
+};
+exports.GQLListComments = GQLListComments;
+const GQLCreateComment = (lang) => {
+    return zod_1.z
+        .strictObject({
+        postId: utils_1.generalValidationFields.id(lang),
+        content: zod_1.z.string().trim().min(2).max(50000).optional(),
+        mentions: zod_1.z.array(utils_1.generalValidationFields.id(lang)).min(1).max(5).optional(),
+    })
+        .superRefine((data, ctx) => {
+        if (!data.content?.trim()) {
+            ctx.addIssue({
+                code: "custom",
+                message: lang === enum_1.LanguageEnum.EN
+                    ? "Missing comment content"
+                    : "يجب إدخال محتوى للتعليق",
+                path: ["content"],
+            });
+        }
+        if (data.mentions?.length) {
+            data.mentions = [...new Set(data.mentions)];
+        }
+    });
+};
+exports.GQLCreateComment = GQLCreateComment;
+const GQLReplyComment = (lang) => {
+    return zod_1.z
+        .strictObject({
+        postId: utils_1.generalValidationFields.id(lang),
+        commentId: utils_1.generalValidationFields.id(lang),
+        content: zod_1.z.string().trim().min(2).max(50000).optional(),
+        mentions: zod_1.z.array(utils_1.generalValidationFields.id(lang)).min(1).max(5).optional(),
+    })
+        .superRefine((data, ctx) => {
+        if (!data.content?.trim()) {
+            ctx.addIssue({
+                code: "custom",
+                message: lang === enum_1.LanguageEnum.EN
+                    ? "Missing reply content"
+                    : "يجب إدخال محتوى للرد",
+                path: ["content"],
+            });
+        }
+        if (data.mentions?.length) {
+            data.mentions = [...new Set(data.mentions)];
+        }
+    });
+};
+exports.GQLReplyComment = GQLReplyComment;
+const GQLUpdateComment = (lang) => {
+    return zod_1.z
+        .strictObject({
+        commentId: utils_1.generalValidationFields.id(lang),
+        parentCommentId: utils_1.generalValidationFields.id(lang).optional(),
+        content: zod_1.z.string().trim().min(5).max(50000).optional(),
+        mentions: zod_1.z.array(utils_1.generalValidationFields.id(lang)).optional(),
+        removeMentions: zod_1.z.array(utils_1.generalValidationFields.id(lang)).optional(),
+        removeAttachments: zod_1.z.array(zod_1.z.string()).optional(),
+    })
+        .superRefine((data, ctx) => {
+        if (data.mentions?.length && data.removeMentions?.length) {
+            const overlap = data.mentions.filter((id) => data.removeMentions.includes(id));
+            if (overlap.length) {
+                ctx.addIssue({
+                    code: "custom",
+                    path: ["mentions"],
+                    message: "Cannot add and remove the same mention in one request",
+                });
+            }
+        }
+    });
+};
+exports.GQLUpdateComment = GQLUpdateComment;
+const GQLReactComment = (lang) => {
+    return zod_1.z.strictObject({
+        commentId: utils_1.generalValidationFields.id(lang),
+        parentCommentId: utils_1.generalValidationFields.id(lang).optional(),
+        reaction: zod_1.z.nativeEnum(enum_1.ReactionEnum).default(enum_1.ReactionEnum.LIKE),
+    });
+};
+exports.GQLReactComment = GQLReactComment;
+const GQLDeleteComment = (lang) => {
+    return zod_1.z.strictObject({
+        commentId: utils_1.generalValidationFields.id(lang),
+        force: zod_1.z.boolean().default(false),
+    });
+};
+exports.GQLDeleteComment = GQLDeleteComment;

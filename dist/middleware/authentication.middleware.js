@@ -27,7 +27,7 @@ const authorization = (userRole) => {
     return async (req, res, next) => {
         const user = req.user;
         const userPrivileges = user?.role;
-        const hasPermission = userPrivileges !== undefined && userPrivileges >= userRole;
+        const hasPermission = userPrivileges !== undefined && userPrivileges <= userRole;
         if (!hasPermission) {
             throw new domain_exception_js_1.ForbiddenException("Forbidden: Access Denied");
         }

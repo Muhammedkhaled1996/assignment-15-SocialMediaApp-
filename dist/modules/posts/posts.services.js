@@ -45,6 +45,18 @@ const notification_service_js_1 = require("../../common/service/notification.ser
 const toObjectId_js_1 = require("../../common/utils/toObjectId.js");
 const node_crypto_1 = require("node:crypto");
 const reaction_enum_js_1 = require("../../common/enum/reaction.enum.js");
+const postPopulate = [
+    { path: "createdBy" },
+    { path: "mentions" },
+    {
+        path: "comments",
+        match: { commentId: { $exists: false } },
+        populate: { path: "replies", populate: { path: "replies" } },
+    },
+    {
+        path: "reactions.createdBy",
+    },
+];
 class PostService {
     userRepository;
     notificationService;
@@ -84,17 +96,7 @@ class PostService {
             limit,
             options: {
                 sort: { createdAt: -1 },
-                populate: [
-                    { path: "createdBy", select: "userName firstName lastName profilePicture" },
-                    {
-                        path: "comments",
-                        match: { commentId: { $exists: false } },
-                        populate: [
-                            { path: "createdBy", select: "userName firstName lastName profilePicture" },
-                            { path: "replies", populate: { path: "replies" } },
-                        ],
-                    },
-                ],
+                populate: postPopulate,
             },
         });
         if (!posts) {
@@ -123,7 +125,7 @@ class PostService {
                 privacy,
                 mentions,
                 createdBy: user._id
-            }
+            },
         });
         const acceptedFollowersIds = (user.followers || [])
             .filter((follower) => follower.status === followStatus_enum_js_1.FollowStatus.ACCEPTED &&
@@ -147,14 +149,14 @@ class PostService {
         const uniqueMentions = [...new Set(mentions)];
         if (uniqueMentions.length) {
             const foundUsers = await this.userRepository.find({
-                filter: { _id: { $in: uniqueMentions } },
+                filter: { _id: { $in: uniqueMentions } }, options: { populate: postPopulate }
             });
             if (foundUsers.length !== uniqueMentions.length) {
                 throw new domain_exception_js_1.NotFoundException('Some mentioned accounts do not exist');
             }
         }
         const post = await this.postRepository.findOne({
-            filter: { _id: postId, createdBy: user._id },
+            filter: { _id: postId, createdBy: user._id }, options: { populate: postPopulate }
         });
         if (!post) {
             throw new domain_exception_js_1.NotFoundException('Invalid post ID');
@@ -224,7 +226,7 @@ class PostService {
                     },
                 },
             ],
-            options: { updatePipeline: true, new: true },
+            options: { updatePipeline: true, new: true, populate: postPopulate },
         });
         if (!uPost) {
             if (newAttachments.length) {
@@ -314,7 +316,8 @@ class PostService {
             ],
             options: {
                 updatePipeline: true,
-                new: true
+                new: true,
+                populate: postPopulate
             }
         });
         if (!post) {
@@ -329,14 +332,7 @@ class PostService {
                 ...this.getPrivacy(user),
             },
             options: {
-                populate: [
-                    { path: "createdBy", select: "userName firstName lastName profilePicture" },
-                    {
-                        path: "comments",
-                        match: { commentId: { $exists: false } },
-                        populate: { path: "replies", populate: { path: "replies" } },
-                    },
-                ],
+                populate: postPopulate,
             },
         });
         if (!post) {
@@ -352,6 +348,9 @@ class PostService {
                     createdBy: user._id,
                     paranoid: false,
                 },
+                options: {
+                    populate: postPopulate
+                }
             });
             if (!post) {
                 throw new domain_exception_js_1.NotFoundException("Post not found");
@@ -365,6 +364,9 @@ class PostService {
                     createdBy: user._id,
                     force: true,
                 },
+                options: {
+                    populate: postPopulate
+                }
             });
             return { message: "Post permanently deleted" };
         }
@@ -376,7 +378,7 @@ class PostService {
             data: {
                 deletedAt: new Date(),
             },
-            options: { new: true },
+            options: { new: true, populate: postPopulate },
         });
         if (!post) {
             throw new domain_exception_js_1.NotFoundException("Post not found or already deleted");
@@ -409,7 +411,7 @@ class PostService {
             data: {
                 $addToSet: { sharedBy: userId },
             },
-            options: { new: true },
+            options: { new: true, populate: postPopulate },
         });
         if (!updatedOriginal) {
             throw new domain_exception_js_1.BadRequestException("You have already shared this post");
@@ -422,7 +424,7 @@ class PostService {
                 allowShare: true,
                 privacy: reaction_enum_js_1.PrivacyEnum.PUBLIC,
                 createdBy: user._id,
-            },
+            }
         });
         if (originalPost.createdBy.toString() !== userId.toString()) {
             const senderName = user.userName || user.firstName;

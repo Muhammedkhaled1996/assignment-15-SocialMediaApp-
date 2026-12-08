@@ -11,8 +11,18 @@ import { cloudService, CloudService } from "./../../common/service/cloud.service
 import { localService, LocalService } from "../../common/service/local.service.js";
 import { NotificationService, notificationService } from "./../../common/service/notification.service";
 import { NotificationsTypesEnum } from "../../common/enum/notificationTypes.enum.js";
+import { ChatRepository } from "../../common/repository/chat.repository.js";
+import { ChatTypeEnum } from "../../common/enum/chatTypes.enum.js";
+import { IChat } from './../../common/interface/chat.interface';
+
+const userPopulate = [
+  { path: "followers.id" },
+  { path: "followings.id" }
+]
+
 
 export class UserService {
+  private chatRepository: ChatRepository;
   private userRepository: UserRepository;
   private notificationService: NotificationService;
   private readonly cloudService: CloudService;
@@ -22,11 +32,19 @@ export class UserService {
     this.notificationService = notificationService;
     this.cloudService = cloudService;
     this.localService = localService;
+    this.chatRepository = new ChatRepository()
   }
 
   // get profile
-  Profile(user: IUser) {
-    return user;
+  async Profile(user: HUser): Promise<{ user: IUser, groups: IChat[] }> {
+    const groups = await this.chatRepository.find({
+      filter: {
+        participants: { $elemMatch: { $eq: user._id } },
+        type: ChatTypeEnum.GROUP
+      }
+    })
+    await user.populate(userPopulate)
+    return { user: user.toJSON(), groups };
   }
 
   // insert profile image
@@ -41,6 +59,7 @@ export class UserService {
 
     user.image = await cloudService.uploadAsset({ file, folder: `User/${user._id.toString()}/profile` });
     await user.save();
+    await user.populate(userPopulate)
     return user;
   }
 
@@ -77,6 +96,7 @@ export class UserService {
 
     user.coverImage = await cloudService.uploadAssets({ files, folder: `User/${user._id.toString()}/cover` });
     await user.save();
+    await user.populate(userPopulate)
     return user;
   }
 
@@ -100,7 +120,7 @@ export class UserService {
       existingUser.gender = gender;
       await existingUser.save();
     }
-
+    await existingUser.populate(userPopulate)
     return existingUser;
   }
 
@@ -261,6 +281,9 @@ export class UserService {
       body: `${user.userName || user.firstName} accepted your follow request`,
     });
 
+    await user.populate(userPopulate)
+
+
     return user;
   }
 
@@ -346,10 +369,7 @@ export class UserService {
         _id: { $ne: userId },
       },
       options: {
-        populate: [
-          { path: "followings.id", select: "firstName lastName image" },
-          { path: "followers.id", select: "firstName lastName image" },
-        ],
+        populate: userPopulate,
         select: "firstName lastName email phone image isPrivate",
       },
       page,
@@ -367,13 +387,7 @@ export class UserService {
         "followings.id": { $ne: userId },
         "followers.id": { $ne: userId },
       },
-      options: {
-        populate: [
-          { path: "followings.id", select: "userName image" },
-          { path: "followers.id", select: "userName image" },
-        ],
-        select: "firstName lastName userName image followings followers",
-      },
+      options: userPopulate,
       page: 1,
       limit: 10,
     });
@@ -386,4 +400,4 @@ export class UserService {
   }
 }
 
-export default new UserService();
+export const userService = new UserService();

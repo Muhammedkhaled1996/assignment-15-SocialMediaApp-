@@ -27,7 +27,7 @@ export const authorization = (userRole: number) => {
     const user = req.user;
     const userPrivileges = user?.role;
 
-    const hasPermission = userPrivileges !== undefined && userPrivileges >= userRole;
+    const hasPermission = userPrivileges !== undefined && userPrivileges <= userRole;
 
     if (!hasPermission) {
       throw new ForbiddenException("Forbidden: Access Denied");

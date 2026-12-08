@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.UserService = void 0;
+exports.userService = exports.UserService = void 0;
 const followStatus_enum_js_1 = require("../../common/enum/followStatus.enum.js");
 const domain_exception_js_1 = require("../../common/exception/domain.exception.js");
 const user_repository_js_1 = require("../../common/repository/user.repository.js");
@@ -9,7 +9,14 @@ const cloud_service_1 = require("./../../common/service/cloud.service");
 const local_service_js_1 = require("../../common/service/local.service.js");
 const notification_service_1 = require("./../../common/service/notification.service");
 const notificationTypes_enum_js_1 = require("../../common/enum/notificationTypes.enum.js");
+const chat_repository_js_1 = require("../../common/repository/chat.repository.js");
+const chatTypes_enum_js_1 = require("../../common/enum/chatTypes.enum.js");
+const userPopulate = [
+    { path: "followers.id" },
+    { path: "followings.id" }
+];
 class UserService {
+    chatRepository;
     userRepository;
     notificationService;
     cloudService;
@@ -19,9 +26,17 @@ class UserService {
         this.notificationService = notification_service_1.notificationService;
         this.cloudService = cloud_service_1.cloudService;
         this.localService = local_service_js_1.localService;
+        this.chatRepository = new chat_repository_js_1.ChatRepository();
     }
-    Profile(user) {
-        return user;
+    async Profile(user) {
+        const groups = await this.chatRepository.find({
+            filter: {
+                participants: { $elemMatch: { $eq: user._id } },
+                type: chatTypes_enum_js_1.ChatTypeEnum.GROUP
+            }
+        });
+        await user.populate(userPopulate);
+        return { user: user.toJSON(), groups };
     }
     async profileImage(file, user) {
         if (!file) {
@@ -32,6 +47,7 @@ class UserService {
         }
         user.image = await cloud_service_1.cloudService.uploadAsset({ file, folder: `User/${user._id.toString()}/profile` });
         await user.save();
+        await user.populate(userPopulate);
         return user;
     }
     async preSignedUrl({ ContentType, OriginalName }, user) {
@@ -57,6 +73,7 @@ class UserService {
         }
         user.coverImage = await cloud_service_1.cloudService.uploadAssets({ files, folder: `User/${user._id.toString()}/cover` });
         await user.save();
+        await user.populate(userPopulate);
         return user;
     }
     async update(user, { userName, phone, gender }) {
@@ -76,6 +93,7 @@ class UserService {
             existingUser.gender = gender;
             await existingUser.save();
         }
+        await existingUser.populate(userPopulate);
         return existingUser;
     }
     async followUser(user, targetUserId, FCM) {
@@ -180,6 +198,7 @@ class UserService {
             title: "Follow Request Accepted",
             body: `${user.userName || user.firstName} accepted your follow request`,
         });
+        await user.populate(userPopulate);
         return user;
     }
     async rejectFollowRequest(userId, { id }) {
@@ -238,10 +257,7 @@ class UserService {
                 _id: { $ne: userId },
             },
             options: {
-                populate: [
-                    { path: "followings.id", select: "firstName lastName image" },
-                    { path: "followers.id", select: "firstName lastName image" },
-                ],
+                populate: userPopulate,
                 select: "firstName lastName email phone image isPrivate",
             },
             page,
@@ -256,13 +272,7 @@ class UserService {
                 "followings.id": { $ne: userId },
                 "followers.id": { $ne: userId },
             },
-            options: {
-                populate: [
-                    { path: "followings.id", select: "userName image" },
-                    { path: "followers.id", select: "userName image" },
-                ],
-                select: "firstName lastName userName image followings followers",
-            },
+            options: userPopulate,
             page: 1,
             limit: 10,
         });
@@ -273,4 +283,4 @@ class UserService {
     }
 }
 exports.UserService = UserService;
-exports.default = new UserService();
+exports.userService = new UserService();

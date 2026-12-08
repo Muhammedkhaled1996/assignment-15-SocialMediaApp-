@@ -34,12 +34,6 @@ commentSchema.virtual("replies", {
     ref: "Comment",
     justOne: true
 });
-commentSchema.virtual("replies", {
-    localField: "_id",
-    foreignField: "commentId",
-    ref: "Comment",
-    justOne: true,
-});
 commentSchema.pre(["find", "findOne", "updateOne", "updateMany", "findOneAndUpdate"], function () {
     const query = { ...this.getFilter() };
     if (query.paranoid === false) {

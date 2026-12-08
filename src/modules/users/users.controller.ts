@@ -1,7 +1,6 @@
 import { Router } from "express";
 import type { Request, Response, NextFunction } from "express";
 import { authentication } from "../../middleware/authentication.middleware.js";
-import UserService from "./users.services";
 import { responceFormatter } from "../../middleware/responce.middleware.js";
 import { IFollowItem, IUser } from "../../common/interface/user.interface.js";
 import { IResponse } from "../../common/interface/responce.interface.js";
@@ -13,6 +12,8 @@ import { validation } from "../../middleware/validation.middleware.js";
 import * as validator from "./user.validation.js";
 import { AttachmentEnum } from "../../common/enum/attachment.enum.js";
 import { IFile } from "../../common/types/file.type.js";
+import { userService } from "./users.services.js";
+import { IChat } from "../../common/interface/chat.interface.js";
 
 const router = Router({ caseSensitive: true, strict: true });
 
@@ -20,9 +21,9 @@ const router = Router({ caseSensitive: true, strict: true });
 router.get(
   "/",
   authentication(),
-  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IUser>> => {
-    const data = await UserService.Profile(req.user);
-    return { data };
+  responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<{ user: IUser, groups: IChat[] }>> => {
+    const { user, groups } = await userService.Profile(req.user as HUser);
+    return { data: { user, groups } };
   }),
 );
 
@@ -32,7 +33,7 @@ router.patch(
   authentication(),
   validation(validator.update),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IUser>> => {
-    const data = await UserService.update(req.user, req.validate.body);
+    const data = await userService.update(req.user, req.validate.body);
     return { data };
   }),
 );
@@ -42,7 +43,7 @@ router.patch(
   "/presigned-url-profile-image",
   authentication(),
   responceFormatter(async (req: Request, res: Response): Promise<IResponse<string>> => {
-    const url = await UserService.preSignedUrl(req.body, req.user as HUser);
+    const url = await userService.preSignedUrl(req.body, req.user as HUser);
     return {
       data: url,
     };
@@ -59,7 +60,7 @@ router.patch(
     storageApproach: AttachmentEnum.cloud,
   }),
   responceFormatter(async (req: Request, res: Response): Promise<IResponse<IUser>> => {
-    const account = await UserService.coverImages(req.files as IFile[], req.user as HUser);
+    const account = await userService.coverImages(req.files as IFile[], req.user as HUser);
     return {
       data: account,
     };
@@ -77,7 +78,7 @@ router.patch(
     // localStorageType: StorageApproach.MEMORY,
   }),
   responceFormatter(async (req: Request, res: Response): Promise<IResponse<IUser>> => {
-    const account = await UserService.profileImage(req.file as IFile, req.user as HUser);
+    const account = await userService.profileImage(req.file as IFile, req.user as HUser);
     return {
       data: account,
     };
@@ -89,7 +90,7 @@ router.post(
   "/toggle-private",
   authentication(),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    await UserService.togglePrivate(req.user._id!.toString());
+    await userService.togglePrivate(req.user._id!.toString());
   }),
 );
 
@@ -99,7 +100,7 @@ router.post(
   authentication(),
   validation(validator.followUser),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    await UserService.followUser(req.user as HUser, req.validate.params.id, req.validate.body?.FCM);
+    await userService.followUser(req.user as HUser, req.validate.params.id, req.validate.body?.FCM);
   }),
 );
 
@@ -109,7 +110,7 @@ router.post(
   authentication(),
   validation(validator.followUser),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    await UserService.unFollowUser(req.user._id!.toString(), req.validate.params);
+    await userService.unFollowUser(req.user._id!.toString(), req.validate.params);
   }),
 );
 
@@ -118,7 +119,7 @@ router.get(
   "/get-pending-follow-requests",
   authentication(),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IFollowItem[]>> => {
-    const data = await UserService.getPendingFollowRequests(req.user._id!.toString());
+    const data = await userService.getPendingFollowRequests(req.user._id!.toString());
     return { data };
   }),
 );
@@ -129,7 +130,7 @@ router.post(
   authentication(),
   validation(validator.acceptFriendRequest),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    await UserService.acceptFollowRequest(req.user._id!.toString(), req.validate.params);
+    await userService.acceptFollowRequest(req.user._id!.toString(), req.validate.params);
   }),
 );
 
@@ -139,7 +140,7 @@ router.post(
   authentication(),
   validation(validator.acceptFriendRequest),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    await UserService.rejectFollowRequest(req.user._id!.toString(), req.validate.params);
+    await userService.rejectFollowRequest(req.user._id!.toString(), req.validate.params);
   }),
 );
 
@@ -149,7 +150,7 @@ router.get(
   authentication(),
   validation(validator.search),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPagination<IUser>>> => {
-    const data = await UserService.searchUser(req.validate.query, req.user._id!.toString());
+    const data = await userService.searchUser(req.validate.query, req.user._id!.toString());
     return { data };
   }),
 );
@@ -159,7 +160,7 @@ router.get(
   "/suggestions",
   authentication(),
   responceFormatter(async (req: Request, res: Response, next: NextFunction): Promise<IResponse<IPagination<IUser>>> => {
-    const data = await UserService.suggestions(req.user._id!.toString());
+    const data = await userService.suggestions(req.user._id!.toString());
     return { data };
   }),
 );

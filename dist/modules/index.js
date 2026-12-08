@@ -18,3 +18,5 @@ __exportStar(require("./authentication"), exports);
 __exportStar(require("./users"), exports);
 __exportStar(require("./posts"), exports);
 __exportStar(require("./comment"), exports);
+__exportStar(require("./realtime"), exports);
+__exportStar(require("./chat"), exports);

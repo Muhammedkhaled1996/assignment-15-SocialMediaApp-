@@ -174,3 +174,103 @@ export const deleteComment = (lang: LanguageEnum) => {
       .optional(),
   });
 };
+
+
+
+// ================= GQL Validations =================
+
+export const GQLListComments = (lang: LanguageEnum) => {
+  return z.strictObject({
+    page: z.number().int().min(1).default(1),
+    limit: z.number().int().min(1).max(100).default(10),
+    search: z.string().trim().optional(),
+  });
+};
+
+export const GQLCreateComment = (lang: LanguageEnum) => {
+  return z
+    .strictObject({
+      postId: generalValidationFields.id(lang),
+      content: z.string().trim().min(2).max(50000).optional(),
+      mentions: z.array(generalValidationFields.id(lang)).min(1).max(5).optional(),
+    })
+    .superRefine((data, ctx) => {
+      if (!data.content?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            lang === LanguageEnum.EN
+              ? "Missing comment content"
+              : "يجب إدخال محتوى للتعليق",
+          path: ["content"],
+        });
+      }
+      if (data.mentions?.length) {
+        data.mentions = [...new Set(data.mentions)];
+      }
+    });
+};
+
+export const GQLReplyComment = (lang: LanguageEnum) => {
+  return z
+    .strictObject({
+      postId: generalValidationFields.id(lang),
+      commentId: generalValidationFields.id(lang),
+      content: z.string().trim().min(2).max(50000).optional(),
+      mentions: z.array(generalValidationFields.id(lang)).min(1).max(5).optional(),
+    })
+    .superRefine((data, ctx) => {
+      if (!data.content?.trim()) {
+        ctx.addIssue({
+          code: "custom",
+          message:
+            lang === LanguageEnum.EN
+              ? "Missing reply content"
+              : "يجب إدخال محتوى للرد",
+          path: ["content"],
+        });
+      }
+      if (data.mentions?.length) {
+        data.mentions = [...new Set(data.mentions)];
+      }
+    });
+};
+
+export const GQLUpdateComment = (lang: LanguageEnum) => {
+  return z
+    .strictObject({
+      commentId: generalValidationFields.id(lang),
+      parentCommentId: generalValidationFields.id(lang).optional(),
+      content: z.string().trim().min(5).max(50000).optional(),
+      mentions: z.array(generalValidationFields.id(lang)).optional(),
+      removeMentions: z.array(generalValidationFields.id(lang)).optional(),
+      removeAttachments: z.array(z.string()).optional(),
+    })
+    .superRefine((data, ctx) => {
+      if (data.mentions?.length && data.removeMentions?.length) {
+        const overlap = data.mentions.filter((id) => data.removeMentions!.includes(id));
+        if (overlap.length) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["mentions"],
+            message: "Cannot add and remove the same mention in one request",
+          });
+        }
+      }
+    });
+};
+
+export const GQLReactComment = (lang: LanguageEnum) => {
+  return z.strictObject({
+    commentId: generalValidationFields.id(lang),
+    parentCommentId: generalValidationFields.id(lang).optional(),
+    reaction: z.nativeEnum(ReactionEnum).default(ReactionEnum.LIKE),
+  });
+};
+
+export const GQLDeleteComment = (lang: LanguageEnum) => {
+  return z.strictObject({
+    commentId: generalValidationFields.id(lang),
+    force: z.boolean().default(false),
+  });
+};

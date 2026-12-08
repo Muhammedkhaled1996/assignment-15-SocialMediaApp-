@@ -32,30 +32,27 @@ var __importStar = (this && this.__importStar) || (function () {
         return result;
     };
 })();
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
 const express_1 = require("express");
 const authentication_middleware_js_1 = require("../../middleware/authentication.middleware.js");
-const users_services_1 = __importDefault(require("./users.services"));
 const responce_middleware_js_1 = require("../../middleware/responce.middleware.js");
 const multer_middleware_js_1 = require("../../middleware/multer.middleware.js");
 const local_multer_js_1 = require("../../common/utils/multer/local.multer.js");
 const validation_middleware_js_1 = require("../../middleware/validation.middleware.js");
 const validator = __importStar(require("./user.validation.js"));
 const attachment_enum_js_1 = require("../../common/enum/attachment.enum.js");
+const users_services_js_1 = require("./users.services.js");
 const router = (0, express_1.Router)({ caseSensitive: true, strict: true });
 router.get("/", (0, authentication_middleware_js_1.authentication)(), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    const data = await users_services_1.default.Profile(req.user);
-    return { data };
+    const { user, groups } = await users_services_js_1.userService.Profile(req.user);
+    return { data: { user, groups } };
 }));
 router.patch("/", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.update), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    const data = await users_services_1.default.update(req.user, req.validate.body);
+    const data = await users_services_js_1.userService.update(req.user, req.validate.body);
     return { data };
 }));
 router.patch("/presigned-url-profile-image", (0, authentication_middleware_js_1.authentication)(), (0, responce_middleware_js_1.responceFormatter)(async (req, res) => {
-    const url = await users_services_1.default.preSignedUrl(req.body, req.user);
+    const url = await users_services_js_1.userService.preSignedUrl(req.body, req.user);
     return {
         data: url,
     };
@@ -65,7 +62,7 @@ router.patch("/cover-images", (0, authentication_middleware_js_1.authentication)
     validation: local_multer_js_1.fileValidation.image,
     storageApproach: attachment_enum_js_1.AttachmentEnum.cloud,
 }), (0, responce_middleware_js_1.responceFormatter)(async (req, res) => {
-    const account = await users_services_1.default.coverImages(req.files, req.user);
+    const account = await users_services_js_1.userService.coverImages(req.files, req.user);
     return {
         data: account,
     };
@@ -75,36 +72,36 @@ router.patch("/profile-image", (0, authentication_middleware_js_1.authentication
     validation: local_multer_js_1.fileValidation.image,
     storageApproach: attachment_enum_js_1.AttachmentEnum.cloud,
 }), (0, responce_middleware_js_1.responceFormatter)(async (req, res) => {
-    const account = await users_services_1.default.profileImage(req.file, req.user);
+    const account = await users_services_js_1.userService.profileImage(req.file, req.user);
     return {
         data: account,
     };
 }));
 router.post("/toggle-private", (0, authentication_middleware_js_1.authentication)(), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    await users_services_1.default.togglePrivate(req.user._id.toString());
+    await users_services_js_1.userService.togglePrivate(req.user._id.toString());
 }));
 router.post("/follow/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.followUser), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    await users_services_1.default.followUser(req.user, req.validate.params.id, req.validate.body?.FCM);
+    await users_services_js_1.userService.followUser(req.user, req.validate.params.id, req.validate.body?.FCM);
 }));
 router.post("/unfollow/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.followUser), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    await users_services_1.default.unFollowUser(req.user._id.toString(), req.validate.params);
+    await users_services_js_1.userService.unFollowUser(req.user._id.toString(), req.validate.params);
 }));
 router.get("/get-pending-follow-requests", (0, authentication_middleware_js_1.authentication)(), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    const data = await users_services_1.default.getPendingFollowRequests(req.user._id.toString());
+    const data = await users_services_js_1.userService.getPendingFollowRequests(req.user._id.toString());
     return { data };
 }));
 router.post("/accept-follow-request/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.acceptFriendRequest), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    await users_services_1.default.acceptFollowRequest(req.user._id.toString(), req.validate.params);
+    await users_services_js_1.userService.acceptFollowRequest(req.user._id.toString(), req.validate.params);
 }));
 router.post("/reject-follow-request/:id", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.acceptFriendRequest), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    await users_services_1.default.rejectFollowRequest(req.user._id.toString(), req.validate.params);
+    await users_services_js_1.userService.rejectFollowRequest(req.user._id.toString(), req.validate.params);
 }));
 router.get("/search", (0, authentication_middleware_js_1.authentication)(), (0, validation_middleware_js_1.validation)(validator.search), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    const data = await users_services_1.default.searchUser(req.validate.query, req.user._id.toString());
+    const data = await users_services_js_1.userService.searchUser(req.validate.query, req.user._id.toString());
     return { data };
 }));
 router.get("/suggestions", (0, authentication_middleware_js_1.authentication)(), (0, responce_middleware_js_1.responceFormatter)(async (req, res, next) => {
-    const data = await users_services_1.default.suggestions(req.user._id.toString());
+    const data = await users_services_js_1.userService.suggestions(req.user._id.toString());
     return { data };
 }));
 exports.default = router;

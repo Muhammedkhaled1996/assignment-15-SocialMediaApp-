@@ -25,3 +25,4 @@ __exportStar(require("./multer.enum"), exports);
 __exportStar(require("./accountStatus.enum"), exports);
 __exportStar(require("./attachment.enum"), exports);
 __exportStar(require("./reaction.enum"), exports);
+__exportStar(require("./chatTypes.enum"), exports);

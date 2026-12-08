@@ -19,6 +19,8 @@ const exception_1 = require("./common/exception");
 const notification_1 = require("./modules/notification");
 const node_util_1 = require("node:util");
 const node_stream_1 = require("node:stream");
+const express_2 = require("graphql-http/lib/use/express");
+const schema_1 = require("./modules/graphql/schema");
 const s3ResponsePipe = (0, node_util_1.promisify)(node_stream_1.pipeline);
 const app = (0, express_1.default)();
 var corsOptions = {
@@ -35,6 +37,7 @@ var corsOptions = {
 const limiter = utils_1.rateLimiterService.generateLimiter({});
 app.use((0, cors_1.default)(), (0, helmet_1.default)(), (0, morgan_1.default)("dev"), limiter, express_1.default.json());
 app.use("/assets", express_1.default.static("./assets"));
+app.all("/graphql", (0, express_2.createHandler)({ schema: schema_1.schema, context: (req) => ({ req }) }));
 app.all("/", async (req, res, next) => {
     res.status(200).json({ message: "Done" });
     return;
@@ -79,4 +82,5 @@ app.use("/user", modules_1.usersController);
 app.use("/post", modules_1.postsController);
 app.use("/comment", modules_1.commentController);
 app.use("/notification", notification_1.notificationController);
+app.use("/chat", modules_1.chatController);
 app.use(middleware_1.globalErrorHandling);

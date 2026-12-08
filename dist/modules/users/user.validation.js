@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.search = exports.acceptFriendRequest = exports.followUser = exports.update = exports.resetPassword = exports.resendOtp = exports.confirmEmail = exports.logoutSchema = exports.signup = exports.login = exports.loginSchema = void 0;
+exports.GQLFollowUser = exports.GQLUpdateUser = exports.GQLUserId = exports.GQLSearchUsers = exports.search = exports.acceptFriendRequest = exports.followUser = exports.update = exports.resetPassword = exports.resendOtp = exports.confirmEmail = exports.logoutSchema = exports.signup = exports.login = exports.loginSchema = void 0;
 const zod_1 = require("zod");
 const enum_1 = require("../../common/enum");
 const utils_1 = require("../../common/utils");
@@ -121,3 +121,30 @@ const search = (lang) => {
     });
 };
 exports.search = search;
+const GQLSearchUsers = (lang) => {
+    return zod_1.z.strictObject({
+        search: zod_1.z.string().trim().min(2),
+    });
+};
+exports.GQLSearchUsers = GQLSearchUsers;
+const GQLUserId = (lang) => {
+    return zod_1.z.strictObject({
+        id: utils_1.generalValidationFields.id(lang),
+    });
+};
+exports.GQLUserId = GQLUserId;
+const GQLUpdateUser = (lang) => {
+    return zod_1.z.strictObject({
+        userName: utils_1.generalValidationFields.userName(lang).optional(),
+        phone: utils_1.generalValidationFields.phone(lang).optional(),
+        gender: utils_1.generalValidationFields.gender(lang).optional(),
+    });
+};
+exports.GQLUpdateUser = GQLUpdateUser;
+const GQLFollowUser = (lang) => {
+    return zod_1.z.strictObject({
+        id: utils_1.generalValidationFields.id(lang),
+        FCM: zod_1.z.string().optional(),
+    });
+};
+exports.GQLFollowUser = GQLFollowUser;

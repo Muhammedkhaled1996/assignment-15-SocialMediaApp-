@@ -15,6 +15,19 @@ import { HUser } from "../../DB/module/user.model.js";
 import { randomUUID } from "node:crypto";
 import { PrivacyEnum } from "../../common/enum/reaction.enum.js";
 
+const postPopulate = [
+  { path: "createdBy" },
+  { path: "mentions" },
+  {
+    path: "comments",
+    match: { commentId: { $exists: false } },
+    populate: { path: "replies", populate: { path: "replies" } },
+  },
+  {
+    path: "reactions.createdBy",
+  },
+]
+
 export class PostService {
   private readonly userRepository: UserRepository;
   private readonly notificationService: NotificationService;
@@ -60,18 +73,8 @@ export class PostService {
       page,
       limit,
       options: {
-        sort: { createdAt: -1 }, // ترتيب البوستات من الأحدث للأقدم
-        populate: [
-          { path: "createdBy", select: "userName firstName lastName profilePicture" },
-          {
-            path: "comments",
-            match: { commentId: { $exists: false } },
-            populate: [
-              { path: "createdBy", select: "userName firstName lastName profilePicture" },
-              { path: "replies", populate: { path: "replies" } },
-            ],
-          },
-        ],
+        sort: { createdAt: -1 },
+        populate: postPopulate,
       },
     });
 
@@ -109,7 +112,7 @@ export class PostService {
         privacy,
         mentions,
         createdBy: user._id
-      }
+      },
     })
 
     // 1. استخراج IDs المتابعين المقبولين
@@ -161,7 +164,7 @@ export class PostService {
     const uniqueMentions = [...new Set(mentions)];
     if (uniqueMentions.length) {
       const foundUsers = await this.userRepository.find({
-        filter: { _id: { $in: uniqueMentions } },
+        filter: { _id: { $in: uniqueMentions } }, options: { populate: postPopulate }
       });
       if (foundUsers.length !== uniqueMentions.length) {
         throw new NotFoundException('Some mentioned accounts do not exist');
@@ -170,7 +173,7 @@ export class PostService {
 
     // 2. Fetch existing post
     const post = await this.postRepository.findOne({
-      filter: { _id: postId, createdBy: user._id },
+      filter: { _id: postId, createdBy: user._id }, options: { populate: postPopulate }
     });
     if (!post) {
       throw new NotFoundException('Invalid post ID');
@@ -252,7 +255,7 @@ export class PostService {
           },
         },
       ],
-      options: { updatePipeline: true, new: true },
+      options: { updatePipeline: true, new: true, populate: postPopulate },
     });
 
     // 6. Rollback newly uploaded assets on DB failure; otherwise delete ONLY removed assets
@@ -272,8 +275,6 @@ export class PostService {
 
   // react post
   async react(user: HUser, { postId }: reactPostDto['params'], { reaction }: reactPostDto['body']): Promise<IPost> {
-
-
     const userId = new Types.ObjectId(user._id);
 
     const post = await this.postRepository.findOneAndUpdate({
@@ -356,7 +357,8 @@ export class PostService {
       ],
       options: {
         updatePipeline: true,
-        new: true
+        new: true,
+        populate: postPopulate
       }
     });
 
@@ -375,14 +377,7 @@ export class PostService {
         ...this.getPrivacy(user),
       },
       options: {
-        populate: [
-          { path: "createdBy", select: "userName firstName lastName profilePicture" },
-          {
-            path: "comments",
-            match: { commentId: { $exists: false } },
-            populate: { path: "replies", populate: { path: "replies" } },
-          },
-        ],
+        populate: postPopulate,
       },
     });
 
@@ -406,7 +401,10 @@ export class PostService {
           _id: postId,
           createdBy: user._id,
           paranoid: false,
-        } as any,
+        },
+        options: {
+          populate: postPopulate
+        }
       });
 
       if (!post) {
@@ -422,7 +420,10 @@ export class PostService {
           _id: postId,
           createdBy: user._id,
           force: true,
-        } as any,
+        },
+        options: {
+          populate: postPopulate
+        }
       });
 
       return { message: "Post permanently deleted" };
@@ -437,7 +438,7 @@ export class PostService {
       data: {
         deletedAt: new Date(),
       },
-      options: { new: true },
+      options: { new: true, populate: postPopulate },
     });
 
     if (!post) {
@@ -484,7 +485,7 @@ export class PostService {
       data: {
         $addToSet: { sharedBy: userId },
       },
-      options: { new: true },
+      options: { new: true, populate: postPopulate },
     });
 
     if (!updatedOriginal) {
@@ -500,7 +501,7 @@ export class PostService {
         allowShare: true,
         privacy: PrivacyEnum.PUBLIC,
         createdBy: user._id,
-      },
+      }
     });
 
     // 4. إرسال إشعار لصاحب البوست الأصلي (لو مش هو نفس الشخص)

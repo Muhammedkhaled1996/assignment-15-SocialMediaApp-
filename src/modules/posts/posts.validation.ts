@@ -127,3 +127,78 @@ export const deletePost = (lang: LanguageEnum) => {
       .optional(),
   });
 };
+
+// GQL validation
+// 1. Get Single Post
+export const GQLGetPost = (lang: LanguageEnum) => {
+  return z.strictObject({
+    postId: generalValidationFields.id(lang),
+  });
+};
+
+// 2. List Posts (Pagination & Search)
+export const GQLListPosts = (lang: LanguageEnum) => {
+  return z.strictObject({
+    page: z.number().int().min(1).default(1),
+    limit: z.number().int().min(1).max(100).default(10),
+    search: z.string().trim().min(1).optional(),
+  });
+};
+
+// 3. Create Post
+export const GQLCreatePost = (lang: LanguageEnum) => {
+  return z.strictObject({
+    content: z.string().trim().min(1).max(5000).optional(),
+    allowShare: z.boolean().default(true),
+    privacy: z.nativeEnum(PrivacyEnum).default(PrivacyEnum.PUBLIC),
+    mentions: z.array(generalValidationFields.id(lang)).optional(),
+    // في حال تمرير ملفات أو روابط مرفقات:
+    files: z.array(z.any()).max(10).optional(),
+  }).refine(
+    (data) => Boolean(data.content?.trim()) || Boolean(data.files?.length),
+    {
+      message: lang === LanguageEnum.AR
+        ? "يجب أن يحتوي المنشور على نص أو مرفقات على الأقل"
+        : "Post must contain either content or attachments",
+      path: ["content"],
+    }
+  );
+};
+
+// 4. Update Post
+export const GQLUpdatePost = (lang: LanguageEnum) => {
+  return z.strictObject({
+    postId: generalValidationFields.id(lang),
+    content: z.string().trim().min(1).max(5000).optional(),
+    allowShare: z.boolean().optional(),
+    privacy: z.nativeEnum(PrivacyEnum).optional(),
+    mentions: z.array(generalValidationFields.id(lang)).optional(),
+    removeMentions: z.array(generalValidationFields.id(lang)).optional(),
+    removeAttachments: z.array(z.string().trim().min(1)).optional(),
+    files: z.array(z.any()).max(10).optional(),
+  });
+};
+
+// 5. React On Post
+export const ReactOnPost = (lang: LanguageEnum) => {
+  return z.strictObject({
+    postId: generalValidationFields.id(lang),
+    reaction: z.nativeEnum(ReactionEnum).default(ReactionEnum.LIKE),
+  });
+};
+
+// 6. Delete Post (Soft & Hard)
+export const GQLDeletePost = (lang: LanguageEnum) => {
+  return z.strictObject({
+    postId: generalValidationFields.id(lang),
+    force: z.boolean().default(false).optional(),
+  });
+};
+
+// 7. Share Post
+export const GQLSharePost = (lang: LanguageEnum) => {
+  return z.strictObject({
+    postId: generalValidationFields.id(lang),
+    content: z.string().trim().min(1).max(5000).optional(),
+  });
+};

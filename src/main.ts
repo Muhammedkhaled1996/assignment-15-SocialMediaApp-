@@ -1,7 +1,7 @@
 import dns from "node:dns";
 dns.setServers(["8.8.8.8", "8.8.4.4"]);
 import express from "express";
-import { authenticationController, commentController, postsController, usersController } from "./modules";
+import { authenticationController, chatController, commentController, postsController, usersController } from "./modules";
 import { globalErrorHandling } from "./middleware";
 import { ORIGINS, PORT } from "./config";
 import { bootstrapDB } from "./DB/connections";
@@ -9,13 +9,14 @@ import cors from "cors";
 import { rateLimiterService } from "./common/utils";
 import helmet from "helmet";
 import morgan from "morgan";
-import { cloudService } from "./common/service";
-import { ConflictException } from "./common/exception";
+import { cloudService, } from "./common/service";
+import { ConflictException, } from "./common/exception";
 import { notificationController } from "./modules/notification";
 import { promisify } from "node:util";
 import { pipeline } from "node:stream";
+import { createHandler } from "graphql-http/lib/use/express";
+import { schema } from './modules/graphql/schema';
 const s3ResponsePipe = promisify(pipeline);
-
 const app: express.Application = express();
 
 // allow frontend to access apis
@@ -34,13 +35,15 @@ bootstrapDB(app, PORT);
 const limiter = rateLimiterService.generateLimiter({});
 
 app.use(cors(), helmet(), morgan("dev"), limiter, express.json());
+
 app.use("/assets", express.static("./assets"));
+
+app.all("/graphql", createHandler({ schema, context: (req) => ({ req }) }))
 
 app.all("/", async (req: express.Request, res: express.Response, next: express.NextFunction): Promise<void> => {
   res.status(200).json({ message: "Done" });
   return;
 });
-
 
 app.get("/uploads/preSigned/*path", async (req: express.Request, res: express.Response, next: express.NextFunction) => {
   try {
@@ -96,5 +99,7 @@ app.use("/user", usersController);
 app.use("/post", postsController);
 app.use("/comment", commentController);
 app.use("/notification", notificationController);
+app.use("/chat", chatController);
 
 app.use(globalErrorHandling);
+
